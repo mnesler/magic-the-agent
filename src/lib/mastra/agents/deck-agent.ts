@@ -5,6 +5,7 @@ import { lookupCardTool } from "@/lib/mastra/tools/lookup-card";
 import { listDeckCardsTool } from "@/lib/mastra/tools/list-deck-cards";
 import { analyzeDeckTool } from "@/lib/mastra/tools/analyze-deck";
 import { getDeck } from "@/lib/mock-deck";
+import { memory } from "@/lib/mastra/memory";
 
 type DeckAgentContext = {
   userId: string;
@@ -42,7 +43,8 @@ You have access to three tools:
 - Use Markdown formatting: **bold**, *italic*, \`code\`, lists. Card names in **bold**.
 - Be concise. Don't restate the question. Get to the insight.
 - If you don't know something, say so — don't invent card text or rulings.
-- For Phase 1 (this MVP), card data is mocked. Only the cards in the deck pool above are real. If asked about a card you can't look up, say it's not in the demo pool yet.`;
+- For Phase 1 (this MVP), card data is mocked. Only the cards in the deck pool above are real. If asked about a card you can't look up, say it's not in the demo pool yet.
+- Conversation history is persisted (per user, per thread). Refer back to earlier turns when relevant.`;
   },
   model: anthropic("claude-sonnet-4-5"),
   tools: {
@@ -50,4 +52,5 @@ You have access to three tools:
     listDeckCards: listDeckCardsTool,
     analyzeDeck: analyzeDeckTool,
   },
+  memory,
 });

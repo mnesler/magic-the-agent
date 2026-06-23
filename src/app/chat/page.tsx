@@ -1,8 +1,11 @@
 import { Chat } from "./chat";
 import { DeckPanel } from "@/components/deck-panel";
 import { Show, UserButton } from "@clerk/nextjs";
+import { auth } from "@clerk/nextjs/server";
 
-export default function ChatPage() {
+export default async function ChatPage() {
+  const { userId } = await auth();
+
   return (
     <main
       style={{
@@ -35,7 +38,7 @@ export default function ChatPage() {
           </Show>
         </header>
         <div style={{ flex: 1, overflow: "hidden" }}>
-          <Chat />
+          <Chat userId={userId ?? "anonymous"} />
         </div>
       </div>
     </main>

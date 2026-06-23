@@ -7,4 +7,5 @@ out/
 .DS_Store
 next-env.d.ts
 .tsbuildinfo
-.mastra/tsconfig.tsbuildinfo
+.mastra/
+data/tsconfig.tsbuildinfo

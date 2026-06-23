@@ -7,9 +7,34 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { UIMessage } from "ai";
 
-export function Chat() {
+const THREAD_KEY_PREFIX = "mta:thread:";
+
+function getOrCreateThreadId(userId: string): string {
+  if (typeof window === "undefined") return "server";
+  const key = `${THREAD_KEY_PREFIX}${userId}`;
+  const existing = window.localStorage.getItem(key);
+  if (existing) return existing;
+  const id =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  window.localStorage.setItem(key, id);
+  return id;
+}
+
+export function Chat({ userId }: { userId: string }) {
+  const [threadId, setThreadId] = useState<string>("server");
+
+  useEffect(() => {
+    setThreadId(getOrCreateThreadId(userId));
+  }, [userId]);
+
   const { messages, sendMessage, status, error, stop } = useChat<UIMessage>({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
+    id: threadId,
+    transport: new DefaultChatTransport({
+      api: "/api/chat",
+      body: { threadId },
+    }),
   });
 
   const [input, setInput] = useState("");
@@ -28,6 +53,15 @@ export function Chat() {
     setInput("");
   };
 
+  const newThread = () => {
+    const id =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    window.localStorage.setItem(`${THREAD_KEY_PREFIX}${userId}`, id);
+    window.location.reload();
+  };
+
   return (
     <div
       style={{
@@ -37,6 +71,37 @@ export function Chat() {
         background: "var(--bg)",
       }}
     >
+      <div
+        style={{
+          padding: "0.5rem 1rem",
+          borderBottom: "1px solid var(--border)",
+          background: "var(--bg-elev)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          fontSize: "0.75rem",
+          color: "var(--text-muted)",
+          fontFamily: "monospace",
+        }}
+      >
+        <span>thread: {threadId.slice(0, 8)}…</span>
+        <button
+          type="button"
+          onClick={newThread}
+          style={{
+            background: "transparent",
+            border: "1px solid var(--border)",
+            color: "var(--text-muted)",
+            padding: "0.25rem 0.5rem",
+            borderRadius: "4px",
+            fontSize: "0.7rem",
+            cursor: "pointer",
+          }}
+        >
+          new thread
+        </button>
+      </div>
+
       <div
         ref={scrollRef}
         style={{
@@ -48,9 +113,7 @@ export function Chat() {
           gap: "1rem",
         }}
       >
-        {messages.length === 0 && (
-          <EmptyState onSubmit={submit} />
-        )}
+        {messages.length === 0 && <EmptyState onSubmit={submit} />}
 
         {messages.map((m) => (
           <MessageBubble key={m.id} message={m} />
