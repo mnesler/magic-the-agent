@@ -9,3 +9,4 @@ next-env.d.ts
 .tsbuildinfo
 .mastra/
 data/tsconfig.tsbuildinfo
+data/
