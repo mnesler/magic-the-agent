@@ -39,13 +39,23 @@ export function Chat({ userId }: { userId: string }) {
 
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [showSlowBanner, setShowSlowBanner] = useState(false);
   const isStreaming = status === "submitted" || status === "streaming";
+  const isThinking = status === "submitted";
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
+
+  useEffect(() => {
+    if (status === "submitted" || status === "streaming") {
+      const t = setTimeout(() => setShowSlowBanner(true), 8000);
+      return () => clearTimeout(t);
+    }
+    setShowSlowBanner(false);
+  }, [status]);
 
   const submit = (text: string) => {
     if (!text.trim()) return;
@@ -118,6 +128,66 @@ export function Chat({ userId }: { userId: string }) {
         {messages.map((m) => (
           <MessageBubble key={m.id} message={m} />
         ))}
+
+        {isThinking && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              color: "var(--text-muted)",
+              fontSize: "0.85rem",
+              fontStyle: "italic",
+              alignSelf: "flex-start",
+              padding: "0.25rem 0.5rem",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-block",
+                width: "8px",
+                height: "8px",
+                borderRadius: "50%",
+                background: "var(--accent-bright)",
+                animation: "mtaPulse 1.2s ease-in-out infinite",
+              }}
+            />
+            Deck Agent is planning…
+          </div>
+        )}
+
+        {showSlowBanner && (
+          <div
+            style={{
+              background: "rgba(184, 134, 11, 0.08)",
+              border: "1px solid rgba(184, 134, 11, 0.3)",
+              borderRadius: "6px",
+              padding: "0.5rem 0.75rem",
+              color: "var(--text-muted)",
+              fontSize: "0.8rem",
+              alignSelf: "flex-start",
+            }}
+          >
+            Still working — the model is taking longer than usual. You can
+            wait, hit Stop, or{" "}
+            <button
+              type="button"
+              onClick={() => stop()}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--accent-bright)",
+                cursor: "pointer",
+                padding: 0,
+                textDecoration: "underline",
+                fontSize: "inherit",
+              }}
+            >
+              cancel
+            </button>
+            .
+          </div>
+        )}
 
         {error && (
           <div
@@ -344,13 +414,47 @@ function MessageBubble({ message }: { message: UIMessage }) {
 function ToolCallChip({ part }: { part: any }) {
   const toolName = part.type?.replace("tool-", "") ?? "tool";
   const args = part.input ? JSON.stringify(part.input) : "";
-  const hasOutput = part.output !== undefined;
+  const argsPreview = args.length > 60 ? `${args.slice(0, 60)}...` : args;
+
+  let bg = "rgba(184, 134, 11, 0.08)";
+  let border = "rgba(184, 134, 11, 0.25)";
+  let indicator = "…";
+  let label: string;
+
+  switch (part.state) {
+    case "input-streaming":
+      bg = "rgba(184, 134, 11, 0.08)";
+      border = "rgba(184, 134, 11, 0.25)";
+      indicator = "⋯ streaming";
+      label = `${toolName}(${argsPreview || "…"}) ${indicator}`;
+      break;
+    case "input-available":
+      bg = "rgba(184, 134, 11, 0.08)";
+      border = "rgba(184, 134, 11, 0.25)";
+      indicator = "⏳ running";
+      label = `${toolName}(${argsPreview}) ${indicator}`;
+      break;
+    case "output-available":
+      bg = "rgba(34, 139, 34, 0.08)";
+      border = "rgba(34, 139, 34, 0.3)";
+      indicator = "✓";
+      label = `${toolName}(${argsPreview}) ${indicator}`;
+      break;
+    case "output-error":
+      bg = "rgba(200, 50, 50, 0.1)";
+      border = "rgba(200, 50, 50, 0.35)";
+      indicator = "✗ error";
+      label = `${toolName}(${argsPreview}) ${indicator}`;
+      break;
+    default:
+      label = `${toolName}(${argsPreview}) ${indicator}`;
+  }
 
   return (
     <details
       style={{
-        background: "rgba(184, 134, 11, 0.08)",
-        border: "1px solid rgba(184, 134, 11, 0.25)",
+        background: bg,
+        border: `1px solid ${border}`,
         borderRadius: "6px",
         padding: "0.4rem 0.6rem",
         fontSize: "0.8rem",
@@ -358,21 +462,24 @@ function ToolCallChip({ part }: { part: any }) {
       }}
     >
       <summary style={{ cursor: "pointer", fontFamily: "monospace" }}>
-        🔧 {toolName}({args.slice(0, 60)}
-        {args.length > 60 ? "..." : ""}) {hasOutput ? "✓" : "…"}
+        🔧 {label}
       </summary>
       <div
         style={{
           marginTop: "0.5rem",
           paddingTop: "0.5rem",
-          borderTop: "1px solid rgba(184, 134, 11, 0.2)",
+          borderTop: "1px solid rgba(255, 255, 255, 0.1)",
           fontFamily: "monospace",
           fontSize: "0.75rem",
           whiteSpace: "pre-wrap",
           wordBreak: "break-word",
         }}
       >
-        {JSON.stringify(part.output ?? {}, null, 2)}
+        {part.state === "output-error" ? (
+          <span style={{ color: "#ff8888" }}>{part.errorText}</span>
+        ) : (
+          JSON.stringify(part.output ?? {}, null, 2)
+        )}
       </div>
     </details>
   );

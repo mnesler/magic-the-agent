@@ -11,16 +11,10 @@ export const memory = new Memory({
       template: `# Deck Agent — Working Memory
 
 ## User
-- userId: {{userId}}
 
 ## Loaded Deck
-- Commander: {{commander}}
-- Card count: {{cardCount}}
-- Last analyzed themes: {{themes}}
-- Power verdict: {{verdict}}
 
 ## Conversation Notes
-- {{notes}}
 `,
     },
     generateTitle: false,
