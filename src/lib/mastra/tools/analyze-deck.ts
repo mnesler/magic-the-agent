@@ -1,6 +1,20 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import { getDeck } from "@/lib/mock-deck";
+import type { RequestContext } from "@mastra/core/request-context";
+import { getActiveDeck } from "@/lib/decks/deck-service";
+import type { MTGCard } from "@/lib/cards/types";
+
+// Real Scryfall data has no hand-curated theme tags (Phase 1's mock pool
+// did) -- approximate the same archetype signal via oracle-text/type-line
+// regexes instead of a themes lookup.
+const ARCHETYPE_PATTERNS: { key: string; label: string; pattern: RegExp }[] = [
+  { key: "ramp", label: "Big-mana / ramp shell", pattern: /\badd\b[^.]*\bmana\b|search your library for a[^.]*\bland\b/i },
+  { key: "tax", label: "Stax / tax prison", pattern: /you may pay \{/i },
+  { key: "card-advantage", label: "Card-advantage engine", pattern: /draw a card/i },
+  { key: "tutor", label: "Tutor-heavy combo line", pattern: /search your library for (a|an) (card|instant|sorcery|creature|artifact|enchantment)/i },
+  { key: "proliferate", label: "Proliferate / counters", pattern: /proliferate/i },
+  { key: "sacrifice", label: "Sacrifice / aristocrats", pattern: /sacrifice (a|another)/i },
+];
 
 export const analyzeDeckTool = createTool({
   id: "analyze-deck",
@@ -8,7 +22,8 @@ export const analyzeDeckTool = createTool({
     "Analyze the user's Commander deck and produce a structured assessment: theme tags, mana curve, color balance, win-con archetypes, and a brief power-level verdict. Use this when the user asks for a deck overview, power assessment, or strategic breakdown.",
   inputSchema: z.object({}),
   outputSchema: z.object({
-    commander: z.string(),
+    hasDeck: z.boolean(),
+    commanders: z.array(z.string()),
     themes: z.array(z.string()),
     averageCmc: z.number(),
     curve: z.record(z.string(), z.number()),
@@ -16,9 +31,26 @@ export const analyzeDeckTool = createTool({
     archetypes: z.array(z.string()),
     verdict: z.string(),
   }),
-  execute: async () => {
-    const deck = getDeck();
-    const allCards = [deck.commander, ...deck.cards];
+  execute: async (_input, { requestContext }) => {
+    const userId =
+      (requestContext as RequestContext<{ userId: string }> | undefined)?.get(
+        "userId",
+      ) ?? "anonymous";
+    const deck = await getActiveDeck(userId);
+    if (!deck) {
+      return {
+        hasDeck: false,
+        commanders: [],
+        themes: [],
+        averageCmc: 0,
+        curve: {},
+        colorCount: {},
+        archetypes: [],
+        verdict: "No deck loaded yet.",
+      };
+    }
+
+    const allCards: MTGCard[] = [...deck.commanders, ...deck.cards];
 
     const curve: Record<string, number> = {};
     let cmcSum = 0;
@@ -35,17 +67,14 @@ export const analyzeDeckTool = createTool({
       }
     }
 
-    const themeSet = new Set<string>();
-    for (const c of allCards) {
-      for (const t of c.themes) themeSet.add(t);
-    }
-
+    const themes: string[] = [];
     const archetypes: string[] = [];
-    if (themeSet.has("ramp")) archetypes.push("Big-mana / ramp shell");
-    if (themeSet.has("tax")) archetypes.push("Stax / tax prison");
-    if (themeSet.has("card-advantage")) archetypes.push("Card-advantage engine");
-    if (themeSet.has("tutor")) archetypes.push("Tutor-heavy combo line");
-    if (themeSet.has("proliferate")) archetypes.push("Proliferate / counters");
+    for (const { key, label, pattern } of ARCHETYPE_PATTERNS) {
+      if (allCards.some((c) => pattern.test(c.text) || pattern.test(c.type))) {
+        themes.push(key);
+        archetypes.push(label);
+      }
+    }
     if (archetypes.length === 0) archetypes.push("Midrange");
 
     const verdict =
@@ -56,8 +85,9 @@ export const analyzeDeckTool = createTool({
           : "Casual — single-archetype, light interaction.";
 
     return {
-      commander: deck.commander.name,
-      themes: Array.from(themeSet),
+      hasDeck: true,
+      commanders: deck.commanders.map((c) => c.name),
+      themes,
       averageCmc: Math.round((cmcSum / allCards.length) * 10) / 10,
       curve,
       colorCount,

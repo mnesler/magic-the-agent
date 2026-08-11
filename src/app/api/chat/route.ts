@@ -4,6 +4,8 @@ import { createUIMessageStreamResponse } from "ai";
 import { RequestContext } from "@mastra/core/request-context";
 import { mastra } from "@/lib/mastra";
 import { memory } from "@/lib/mastra/memory";
+import { ensureStorageReady } from "@/lib/mastra/storage";
+import { withRetry } from "@/lib/http/with-retry";
 
 export const maxDuration = 30;
 
@@ -14,11 +16,13 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json();
-  const { messages, threadId, trigger } = body;
+  const { messages, threadId, trigger, goopMode } = body;
 
   if (!threadId || typeof threadId !== "string") {
     return new Response("Missing threadId", { status: 400 });
   }
+
+  await ensureStorageReady();
 
   let thread = await memory.getThreadById({ threadId });
   if (thread && thread.resourceId !== userId) {
@@ -34,6 +38,7 @@ export async function POST(req: Request) {
 
   const requestContext = new RequestContext();
   requestContext.set("userId", userId);
+  requestContext.set("goopMode", Boolean(goopMode));
 
   const stream = await withRetry(() =>
     handleChatStream({
@@ -53,32 +58,4 @@ export async function POST(req: Request) {
   );
 
   return createUIMessageStreamResponse({ stream });
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  opts: { attempts?: number; signal?: AbortSignal } = {},
-): Promise<T> {
-  const { attempts = 3, signal } = opts;
-  let lastErr: unknown;
-  for (let i = 0; i < attempts; i++) {
-    if (signal?.aborted) throw new Error("Aborted");
-    try {
-      return await fn();
-    } catch (err: any) {
-      lastErr = err;
-      const status = err?.statusCode ?? err?.data?.error?.code ?? err?.status;
-      const retryable =
-        status === 429 ||
-        (typeof status === "number" && status >= 500 && status < 600) ||
-        err?.name === "AI_APICallError" ||
-        err?.name === "AI_RetryableError";
-      if (!retryable || i === attempts - 1) throw err;
-      const delay = Math.min(500 * 2 ** i, 4000);
-      await sleep(delay);
-    }
-  }
-  throw lastErr;
 }

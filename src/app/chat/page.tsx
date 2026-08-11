@@ -1,6 +1,4 @@
-import { Chat } from "./chat";
-import { DeckPanel } from "@/components/deck-panel";
-import { Show, UserButton } from "@clerk/nextjs";
+import { ChatLayout } from "./chat-layout";
 import { auth } from "@clerk/nextjs/server";
 
 export default async function ChatPage() {
@@ -15,32 +13,7 @@ export default async function ChatPage() {
         width: "100%",
       }}
     >
-      <DeckPanel />
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          height: "100vh",
-          background: "var(--bg)",
-        }}
-      >
-        <header
-          style={{
-            display: "flex",
-            justifyContent: "flex-end",
-            alignItems: "center",
-            padding: "0.75rem 1rem",
-            borderBottom: "1px solid var(--border)",
-          }}
-        >
-          <Show when="signed-in">
-            <UserButton />
-          </Show>
-        </header>
-        <div style={{ flex: 1, overflow: "hidden" }}>
-          <Chat userId={userId ?? "anonymous"} />
-        </div>
-      </div>
+      <ChatLayout userId={userId ?? "anonymous"} />
     </main>
   );
 }

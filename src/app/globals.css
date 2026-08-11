@@ -13,6 +13,31 @@
   --mana-r: #c83232;
   --mana-g: #2ea043;
   --mana-c: #8b5cf6;
+
+  /* Card-type category accents (left border / small dot per category) */
+  --cat-creature: var(--mana-g);
+  --cat-instant: var(--mana-u);
+  --cat-sorcery: var(--mana-r);
+  --cat-artifact: #9aa0a6;
+  --cat-enchantment: #d4a5e8;
+  --cat-planeswalker: var(--mana-c);
+  --cat-land: #8b6b4a;
+  --cat-battle: var(--mana-r);
+  --cat-other: var(--text-muted);
+
+  /* Rarity indicators */
+  --rarity-common: var(--text-muted);
+  --rarity-uncommon: #c0c8d0;
+  --rarity-rare: var(--accent-bright);
+  --rarity-mythic: #ff6a00;
+
+  /* Git-like diff view */
+  --diff-add-bg: rgba(46, 160, 67, 0.12);
+  --diff-add-border: rgba(46, 160, 67, 0.4);
+  --diff-add-text: #4ade80;
+  --diff-remove-bg: rgba(200, 50, 50, 0.12);
+  --diff-remove-border: rgba(200, 50, 50, 0.4);
+  --diff-remove-text: #ff8888;
 }
 
 * {
@@ -84,4 +109,43 @@ button {
 @keyframes mtaPulse {
   0%, 100% { opacity: 0.3; transform: scale(0.85); }
   50%      { opacity: 1;   transform: scale(1.1); }
+}
+
+@keyframes mtaCommanderGlow {
+  0%, 100% { box-shadow: 0 0 8px 1px rgba(255, 215, 0, 0.35); }
+  50%      { box-shadow: 0 0 16px 3px rgba(255, 215, 0, 0.55); }
+}
+
+.commander-card {
+  border: 2px solid var(--accent-bright);
+  animation: mtaCommanderGlow 2.5s ease-in-out infinite;
+}
+
+/* Card-name hover preview -- CSS-only, no JS state. Used anywhere a card
+   name renders (chat bubbles, deck panel, diff view, commander block). */
+.card-hover {
+  position: relative;
+  cursor: default;
+  border-bottom: 1px dotted var(--text-muted);
+}
+
+.card-hover img {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 4px;
+  width: 200px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.card-hover:hover img,
+.card-hover:focus-within img {
+  opacity: 1;
+  visibility: visible;
 }
