@@ -1,0 +1,11 @@
+{
+  "name": "mta-e2e-verify",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Scratch Playwright + Clerk harness for verifying Magic the Agent's UI end-to-end. Not part of the app build -- see SKILL.md.",
+  "type": "module",
+  "dependencies": {
+    "@clerk/backend": "^3.16.4",
+    "playwright": "^1.62.1"
+  }
+}
