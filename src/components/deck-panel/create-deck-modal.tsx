@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ManaCost } from "@/components/mana-cost";
 import type { MTGCard } from "@/lib/cards/types";
 
 export function CreateDeckModal({
@@ -184,7 +185,7 @@ export function CreateDeckModal({
                 />
                 {card.name}{" "}
                 <span style={{ color: "var(--text-muted)", fontFamily: "monospace", fontSize: "0.75rem" }}>
-                  {card.manaCost}
+                  <ManaCost cost={card.manaCost} />
                 </span>
               </label>
             );

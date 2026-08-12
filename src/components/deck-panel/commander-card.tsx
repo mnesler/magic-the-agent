@@ -1,4 +1,5 @@
 import { CardNameSpan } from "@/components/card-name-span";
+import { ManaCost } from "@/components/mana-cost";
 import type { MTGCard } from "@/lib/cards/types";
 
 export function CommanderCard({ commanders }: { commanders: MTGCard[] }) {
@@ -35,7 +36,7 @@ export function CommanderCard({ commanders }: { commanders: MTGCard[] }) {
               color: "var(--accent-bright)",
             }}
           >
-            {c.manaCost}
+            <ManaCost cost={c.manaCost} />
           </div>
         </div>
       ))}

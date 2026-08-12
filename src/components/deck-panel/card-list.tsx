@@ -1,5 +1,6 @@
 import { CATEGORY_ORDER, getPrimaryCategory, type CardCategory } from "@/lib/decks/categorize";
 import { CardNameSpan } from "@/components/card-name-span";
+import { ManaCost } from "@/components/mana-cost";
 import type { MTGCard } from "@/lib/cards/types";
 
 const CATEGORY_COLOR_VAR: Record<CardCategory, string> = {
@@ -68,7 +69,7 @@ export function CardList({ cards }: { cards: MTGCard[] }) {
                       <CardNameSpan imageUrl={card.imageUrl}>{card.name}</CardNameSpan>
                     </div>
                     <span style={{ fontFamily: "monospace", fontSize: "0.7rem", color: "var(--text-muted)" }}>
-                      {card.manaCost}
+                      <ManaCost cost={card.manaCost} />
                     </span>
                   </div>
                   <span
