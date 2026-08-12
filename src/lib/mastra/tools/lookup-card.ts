@@ -19,6 +19,7 @@ export const lookupCardTool = createTool({
         rarity: z.string(),
         text: z.string(),
         imageUrl: z.string(),
+        priceUsd: z.number().nullable(),
       }),
     ),
     query: z.string(),
@@ -37,6 +38,7 @@ export const lookupCardTool = createTool({
         rarity: c.rarity,
         text: c.text,
         imageUrl: c.imageUrl,
+        priceUsd: c.priceUsd,
       })),
     };
   },

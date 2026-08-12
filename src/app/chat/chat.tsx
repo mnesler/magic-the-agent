@@ -487,8 +487,15 @@ function MessageBubble({
     p.type?.startsWith("tool-"),
   );
 
+  // goopModeActive is set server-side from the real per-request Goop Mode
+  // flag (see suggest-cards.ts) -- gating on it here, not just on the
+  // tool's presence, means a stray suggest-cards call made while Goop Mode
+  // was off can't lock this reply into rendering as an image grid.
   const goopPart = toolParts.find(
-    (p: any) => p.type === "tool-suggestCards" && p.state === "output-available",
+    (p: any) =>
+      p.type === "tool-suggestCards" &&
+      p.state === "output-available" &&
+      p.output?.goopModeActive === true,
   ) as any;
   const otherToolParts = toolParts.filter((p: any) => p !== goopPart);
 
@@ -605,12 +612,21 @@ function ToolCallChip({ part }: { part: any }) {
       indicator = "⏳ running";
       label = `${toolName}(${argsPreview}) ${indicator}`;
       break;
-    case "output-available":
+    case "output-available": {
       bg = "rgba(34, 139, 34, 0.08)";
       border = "rgba(34, 139, 34, 0.3)";
       indicator = "✓";
-      label = `${toolName}(${argsPreview}) ${indicator}`;
+      // Surface the RAG round-trip breakdown (embedding call + vector
+      // query, in ms) right in the always-visible summary, not just in
+      // the collapsed JSON below -- this is the only tool that actually
+      // leaves the app's own Postgres for a semantic search.
+      const rag = part.output?.ragTimingMs;
+      const ragBadge = rag
+        ? ` · RAG ${(rag.total / 1000).toFixed(2)}s (embed ${rag.embed}ms, vector ${rag.vectorQuery}ms)`
+        : "";
+      label = `${toolName}(${argsPreview}) ${indicator}${ragBadge}`;
       break;
+    }
     case "output-error":
       bg = "rgba(200, 50, 50, 0.1)";
       border = "rgba(200, 50, 50, 0.35)";

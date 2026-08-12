@@ -6,7 +6,7 @@ import { getActiveDeck } from "@/lib/decks/deck-service";
 export const listDeckCardsTool = createTool({
   id: "list-deck-cards",
   description:
-    "List every card in the user's currently loaded Commander deck (including its commander(s)). Use this when the user asks about their deck contents, wants to know what's in it, or you need to inspect what cards are available before suggesting substitutions or additions.",
+    "List every card in the user's currently loaded Commander deck (including its commander(s)), with prices. Use this when the user asks about their deck contents, wants to know what's in it, asks what the deck is worth, or you need to inspect what cards are available before suggesting substitutions or additions.",
   inputSchema: z.object({}),
   outputSchema: z.object({
     hasDeck: z.boolean(),
@@ -16,6 +16,7 @@ export const listDeckCardsTool = createTool({
         manaCost: z.string(),
         text: z.string(),
         imageUrl: z.string(),
+        priceUsd: z.number().nullable(),
       }),
     ),
     cards: z.array(
@@ -25,9 +26,11 @@ export const listDeckCardsTool = createTool({
         manaCost: z.string(),
         type: z.string(),
         imageUrl: z.string(),
+        priceUsd: z.number().nullable(),
       }),
     ),
     cardCount: z.number(),
+    totalPriceUsd: z.number().nullable(),
   }),
   execute: async (_input, { requestContext }) => {
     const userId =
@@ -36,8 +39,14 @@ export const listDeckCardsTool = createTool({
       ) ?? "anonymous";
     const deck = await getActiveDeck(userId);
     if (!deck) {
-      return { hasDeck: false, commanders: [], cards: [], cardCount: 0 };
+      return { hasDeck: false, commanders: [], cards: [], cardCount: 0, totalPriceUsd: null };
     }
+
+    const allCards = [...deck.commanders, ...deck.cards];
+    const knownPrices = allCards.map((c) => c.priceUsd).filter((p): p is number => p != null);
+    const totalPriceUsd =
+      knownPrices.length > 0 ? Math.round(knownPrices.reduce((a, b) => a + b, 0) * 100) / 100 : null;
+
     return {
       hasDeck: true,
       commanders: deck.commanders.map((c) => ({
@@ -45,6 +54,7 @@ export const listDeckCardsTool = createTool({
         manaCost: c.manaCost,
         text: c.text,
         imageUrl: c.imageUrl,
+        priceUsd: c.priceUsd,
       })),
       cards: deck.cards.map((c) => ({
         id: c.id,
@@ -52,8 +62,10 @@ export const listDeckCardsTool = createTool({
         manaCost: c.manaCost,
         type: c.type,
         imageUrl: c.imageUrl,
+        priceUsd: c.priceUsd,
       })),
       cardCount: deck.cards.length,
+      totalPriceUsd,
     };
   },
 });

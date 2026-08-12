@@ -5,6 +5,11 @@
 // src/lib/mastra/vector.ts for why both the relational upsert and the
 // vector upsert are idempotent).
 //
+// Exports its Scryfall-fetching helpers for reuse by
+// scripts/backfill-card-fields.ts, which needs the same parsing without
+// the (expensive) embedding step -- main() only runs when this file is
+// executed directly, not when imported.
+//
 // Usage: npm run db:ingest [-- --limit=200]
 
 import { createGunzip } from "node:zlib";
@@ -18,7 +23,7 @@ const BULK_DATA_URL = "https://api.scryfall.com/bulk-data";
 const BATCH_SIZE = 500;
 const USER_AGENT = "MagicTheAgent/1.0 (+https://github.com/magic-the-agent)";
 
-interface ScryfallFace {
+export interface ScryfallFace {
   mana_cost?: string;
   type_line?: string;
   oracle_text?: string;
@@ -26,7 +31,7 @@ interface ScryfallFace {
   image_uris?: { normal?: string };
 }
 
-interface ScryfallCard {
+export interface ScryfallCard {
   oracle_id: string;
   name: string;
   mana_cost?: string;
@@ -39,9 +44,11 @@ interface ScryfallCard {
   image_uris?: { normal?: string };
   card_faces?: ScryfallFace[];
   legalities?: { commander?: string };
+  produced_mana?: string[];
+  prices?: { usd?: string | null; usd_foil?: string | null };
 }
 
-interface CardRow {
+export interface CardRow {
   oracle_id: string;
   name: string;
   mana_cost: string;
@@ -53,6 +60,8 @@ interface CardRow {
   rarity: string;
   image_url: string | null;
   is_commander_eligible: boolean;
+  produced_mana: string[];
+  price_usd: string | null;
 }
 
 function parseArgs() {
@@ -70,7 +79,7 @@ async function fetchJson(url: string): Promise<any> {
   return res.json();
 }
 
-async function getOracleCardsDownloadUri(): Promise<string> {
+export async function getOracleCardsDownloadUri(): Promise<string> {
   const { data } = await fetchJson(BULK_DATA_URL);
   const entry = data.find((d: any) => d.type === "oracle_cards");
   if (!entry?.jsonl_download_uri) {
@@ -83,7 +92,7 @@ async function getOracleCardsDownloadUri(): Promise<string> {
 // object per line), not a single JSON array -- stream-decompress and parse
 // line by line rather than buffering the whole (~150-200MB uncompressed)
 // file in memory.
-async function* streamOracleCards(url: string): AsyncGenerator<ScryfallCard> {
+export async function* streamOracleCards(url: string): AsyncGenerator<ScryfallCard> {
   const res = await fetch(url, {
     headers: { "User-Agent": USER_AGENT, Accept: "application/json" },
   });
@@ -102,12 +111,12 @@ async function* streamOracleCards(url: string): AsyncGenerator<ScryfallCard> {
   }
 }
 
-function normalizeRarity(rarity: string | undefined): string {
+export function normalizeRarity(rarity: string | undefined): string {
   if (rarity === "special" || rarity === "bonus") return "rare";
   return rarity ?? "common";
 }
 
-function toCardRow(card: ScryfallCard): CardRow | null {
+export function toCardRow(card: ScryfallCard): CardRow | null {
   if (!card.oracle_id || !card.name) return null;
 
   const face = card.card_faces?.[0];
@@ -122,6 +131,7 @@ function toCardRow(card: ScryfallCard): CardRow | null {
     "";
   const imageUrl = card.image_uris?.normal ?? face?.image_uris?.normal ?? null;
   const colors = card.colors ?? face?.colors ?? [];
+  const priceUsd = card.prices?.usd ?? card.prices?.usd_foil ?? null;
 
   return {
     oracle_id: card.oracle_id,
@@ -135,6 +145,8 @@ function toCardRow(card: ScryfallCard): CardRow | null {
     rarity: normalizeRarity(card.rarity),
     image_url: imageUrl,
     is_commander_eligible: /^Legendary (Creature|Planeswalker)/.test(typeLine),
+    produced_mana: card.produced_mana ?? [],
+    price_usd: priceUsd,
   };
 }
 
@@ -142,7 +154,8 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
   if (rows.length === 0) return;
   const cols = [
     "oracle_id", "name", "mana_cost", "cmc", "colors", "color_identity",
-    "type_line", "oracle_text", "rarity", "image_url", "is_commander_eligible", "updated_at",
+    "type_line", "oracle_text", "rarity", "image_url", "is_commander_eligible",
+    "produced_mana", "price_usd", "updated_at",
   ];
   const values: unknown[] = [];
   const placeholders = rows.map((row, i) => {
@@ -150,7 +163,7 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
     values.push(
       row.oracle_id, row.name, row.mana_cost, row.cmc, row.colors, row.color_identity,
       row.type_line, row.oracle_text, row.rarity, row.image_url, row.is_commander_eligible,
-      new Date(),
+      row.produced_mana, row.price_usd, new Date(),
     );
     return `(${cols.map((_, j) => `$${base + j + 1}`).join(",")})`;
   });
@@ -168,6 +181,8 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
        rarity = EXCLUDED.rarity,
        image_url = EXCLUDED.image_url,
        is_commander_eligible = EXCLUDED.is_commander_eligible,
+       produced_mana = EXCLUDED.produced_mana,
+       price_usd = EXCLUDED.price_usd,
        updated_at = EXCLUDED.updated_at`,
     values,
   );
@@ -242,7 +257,10 @@ async function main() {
   await pool.end();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isMainModule = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+if (isMainModule) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

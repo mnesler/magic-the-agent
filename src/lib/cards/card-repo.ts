@@ -15,6 +15,8 @@ function rowToCard(row: any): MTGCard {
     rarity: row.rarity,
     text: row.oracle_text,
     imageUrl: row.image_url ?? "",
+    producedMana: (row.produced_mana ?? []) as ManaColor[],
+    priceUsd: row.price_usd !== null && row.price_usd !== undefined ? Number(row.price_usd) : null,
   };
 }
 
@@ -78,26 +80,54 @@ export async function searchCommanderCandidates(
   return rows.map(rowToCard);
 }
 
+export interface RagTiming {
+  embedMs: number; // OpenRouter embeddings API round trip
+  vectorQueryMs: number; // pgvector cosine-similarity query round trip
+  hydrateMs: number; // batch Postgres fetch of the matched rows' full data
+  totalMs: number;
+}
+
 // The real RAG search: embeds the query, vector-searches mtg_cards, hydrates
 // full rows from Postgres, then filters by color identity / exclusions in
 // JS (the vector filter DSL has no subset/containment operator, so this
 // can't be pushed into the vector query itself -- over-fetch instead).
+// Each network/DB hop is timed separately -- the embedding call and the
+// vector query are two genuinely different round trips (OpenRouter over
+// HTTPS vs. Postgres), and callers surface this breakdown to the user.
 export async function searchCardsByText(
   query: string,
-  opts: { colorIdentity?: ManaColor[]; excludeIds?: string[]; limit?: number } = {},
-): Promise<(MTGCard & { score: number })[]> {
+  opts: {
+    colorIdentity?: ManaColor[];
+    excludeIds?: string[];
+    limit?: number;
+    maxPriceUsd?: number;
+  } = {},
+): Promise<{ results: (MTGCard & { score: number })[]; timing: RagTiming }> {
   const limit = opts.limit ?? 6;
+  const start = Date.now();
+
+  const embedStart = Date.now();
   const [queryVector] = await embedTexts([query]);
+  const embedMs = Date.now() - embedStart;
+
+  const vectorStart = Date.now();
   const results = await vectorStore.query({
     indexName: CARDS_INDEX_NAME,
     queryVector,
     topK: Math.max(limit * 5, 30),
   });
-  if (results.length === 0) return [];
+  const vectorQueryMs = Date.now() - vectorStart;
+
+  if (results.length === 0) {
+    return { results: [], timing: { embedMs, vectorQueryMs, hydrateMs: 0, totalMs: Date.now() - start } };
+  }
 
   const excludeSet = new Set(opts.excludeIds ?? []);
   const identitySet = opts.colorIdentity ? new Set(opts.colorIdentity) : null;
+
+  const hydrateStart = Date.now();
   const cardMap = await getCardsByIds(results.map((r) => r.id));
+  const hydrateMs = Date.now() - hydrateStart;
 
   const scored: (MTGCard & { score: number })[] = [];
   for (const result of results) {
@@ -105,10 +135,15 @@ export async function searchCardsByText(
     if (!card) continue;
     if (excludeSet.has(card.id)) continue;
     if (identitySet && !card.colorIdentity.every((c) => identitySet.has(c))) continue;
+    if (opts.maxPriceUsd != null && (card.priceUsd == null || card.priceUsd > opts.maxPriceUsd)) continue;
     scored.push({ ...card, score: result.score });
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, limit);
+
+  return {
+    results: scored.slice(0, limit),
+    timing: { embedMs, vectorQueryMs, hydrateMs, totalMs: Date.now() - start },
+  };
 }
 
 export function isCommanderEligible(card: MTGCard): boolean {

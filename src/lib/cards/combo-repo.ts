@@ -1,0 +1,121 @@
+import { pool } from "@/lib/db/pool";
+import type { ManaColor } from "./types";
+
+// Read-only queries against `combos`/`combo_cards` -- pre-existing tables
+// in the shared `mtg` database, ingested by the legacy mtg-backend from
+// Commander Spellbook. We don't own or write to these; only mta_*-prefixed
+// tables and mtg_cards (the pgvector index) belong to this app.
+
+export interface ComboResult {
+  id: string;
+  cardNames: string[];
+  produces: string[];
+  description: string;
+  manaNeeded: string;
+  colorIdentity: ManaColor[];
+  popularity: number;
+  missingCardName?: string;
+  missingCardId?: string | null;
+}
+
+function parseJsonArray(text: string | null): string[] {
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function isSubsetColorIdentity(comboIdentity: ManaColor[], deckIdentity: ManaColor[]): boolean {
+  const deckSet = new Set(deckIdentity);
+  return comboIdentity.every((c) => deckSet.has(c));
+}
+
+// Returns combos already fully assembled among ownedCardIds, and combos
+// missing exactly one card (whose color identity still fits the deck).
+export async function findCombosForDeck(
+  ownedCardIds: string[],
+  deckColorIdentity: ManaColor[],
+  opts: { assembledLimit?: number; nearCompleteLimit?: number } = {},
+): Promise<{ assembled: ComboResult[]; nearComplete: ComboResult[] }> {
+  const assembledLimit = opts.assembledLimit ?? 5;
+  const nearCompleteLimit = opts.nearCompleteLimit ?? 5;
+  if (ownedCardIds.length === 0) return { assembled: [], nearComplete: [] };
+
+  const { rows: candidates } = await pool.query(
+    `WITH combo_totals AS (
+       SELECT combo_id, count(*) AS total_pieces
+       FROM combo_cards
+       GROUP BY combo_id
+     ),
+     combo_owned AS (
+       SELECT combo_id, count(*) AS owned_pieces
+       FROM combo_cards
+       WHERE oracle_id = ANY($1::text[])
+       GROUP BY combo_id
+     )
+     SELECT c.id, c.card_names, c.produces, c.description, c.mana_needed, c.color_identity, c.popularity,
+            ct.total_pieces, COALESCE(co.owned_pieces, 0) AS owned_pieces
+     FROM combos c
+     JOIN combo_totals ct ON ct.combo_id = c.id
+     JOIN combo_owned co ON co.combo_id = c.id
+     WHERE co.owned_pieces >= ct.total_pieces - 1
+     ORDER BY c.popularity DESC
+     LIMIT 300`,
+    [ownedCardIds],
+  );
+  if (candidates.length === 0) return { assembled: [], nearComplete: [] };
+
+  const comboIds = candidates.map((r) => r.id);
+  const { rows: pieces } = await pool.query(
+    `SELECT combo_id, card_name, oracle_id FROM combo_cards WHERE combo_id = ANY($1::text[])`,
+    [comboIds],
+  );
+  const piecesByCombo = new Map<string, { card_name: string; oracle_id: string | null }[]>();
+  for (const p of pieces) {
+    const list = piecesByCombo.get(p.combo_id) ?? [];
+    list.push(p);
+    piecesByCombo.set(p.combo_id, list);
+  }
+
+  const ownedSet = new Set(ownedCardIds);
+  const assembled: ComboResult[] = [];
+  const nearComplete: ComboResult[] = [];
+
+  for (const row of candidates) {
+    const colorIdentity = parseJsonArray(row.color_identity) as ManaColor[];
+    if (!isSubsetColorIdentity(colorIdentity, deckColorIdentity)) continue;
+
+    const comboPieces = piecesByCombo.get(row.id) ?? [];
+    // A piece with no oracle_id can't be verified as owned -- treat it as
+    // missing rather than risk a false "assembled" claim.
+    const missing = comboPieces.filter((p) => !p.oracle_id || !ownedSet.has(p.oracle_id));
+
+    const result: ComboResult = {
+      id: row.id,
+      cardNames: parseJsonArray(row.card_names),
+      produces: parseJsonArray(row.produces),
+      description: row.description ?? "",
+      manaNeeded: row.mana_needed ?? "",
+      colorIdentity,
+      popularity: row.popularity ?? 0,
+    };
+
+    if (missing.length === 0) {
+      assembled.push(result);
+    } else if (missing.length === 1) {
+      nearComplete.push({
+        ...result,
+        missingCardName: missing[0].card_name,
+        missingCardId: missing[0].oracle_id,
+      });
+    }
+  }
+
+  return {
+    assembled: assembled.slice(0, assembledLimit),
+    nearComplete: nearComplete.slice(0, nearCompleteLimit),
+  };
+}

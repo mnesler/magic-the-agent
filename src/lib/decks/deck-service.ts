@@ -8,6 +8,7 @@ import {
 } from "@/lib/cards/card-repo";
 import type { MTGCard } from "@/lib/cards/types";
 import { SAMPLE_DECK_SEED } from "./sample-deck-seed";
+import { parseDecklistText } from "./decklist-parser";
 import { getColorIdentity, isWithinColorIdentity } from "./color-identity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type {
@@ -235,6 +236,14 @@ export async function createDeck(
         [deckRow.id, commander.id],
       );
     }
+    // A freshly created deck becomes the user's active one -- otherwise the
+    // deck panel and the agent's system prompt keep referencing whatever
+    // was active before, which reads as "the agent ignored my new deck."
+    await client.query(
+      `INSERT INTO mta_active_deck (user_id, deck_id) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET deck_id = EXCLUDED.deck_id, updated_at = now()`,
+      [userId, deckRow.id],
+    );
     await client.query("COMMIT");
     return buildDeckDetail(pool, deckRow);
   } catch (err) {
@@ -616,4 +625,81 @@ export async function quickAddCard(args: {
   } finally {
     client.release();
   }
+}
+
+export interface ImportDecklistResult {
+  deck: DeckDetail;
+  resolvedCount: number;
+  unresolvedNames: string[];
+  droppedOffColor: string[];
+}
+
+// Bulk-creates a deck from a pasted plain-text decklist. Cards are inserted
+// directly (not routed through proposeChanges) since this is a one-shot
+// import the user explicitly asked for, not an agent suggestion awaiting
+// approval. Off-color cards are silently dropped and reported back, rather
+// than failing the whole import over a handful of stray entries.
+export async function importDecklist(
+  userId: string,
+  name: string,
+  rawText: string,
+): Promise<ImportDecklistResult> {
+  const parsed = parseDecklistText(rawText);
+  const unresolvedNames: string[] = [];
+
+  let commanderIds: string[] = [];
+  for (const n of parsed.commanderNames.slice(0, 2)) {
+    const card = await getCardByName(n);
+    if (card && isCommanderEligible(card)) {
+      commanderIds.push(card.id);
+    } else {
+      unresolvedNames.push(n);
+    }
+  }
+
+  // No explicit "Commander:" section (or it didn't resolve) -- best-effort
+  // guess: the first commander-eligible card found in the mainboard list.
+  if (commanderIds.length === 0) {
+    for (const n of parsed.cardNames) {
+      const card = await getCardByName(n);
+      if (card && isCommanderEligible(card)) {
+        commanderIds = [card.id];
+        break;
+      }
+    }
+  }
+
+  if (commanderIds.length === 0) {
+    throw new ValidationError(
+      "Couldn't identify a commander in this list -- add a \"Commander:\" line above it, or make sure the commander's name is spelled exactly.",
+    );
+  }
+
+  const deck = await createDeck(userId, name, commanderIds);
+  const commanderIdSet = new Set(commanderIds);
+
+  const droppedOffColor: string[] = [];
+  let resolvedCount = commanderIds.length;
+
+  for (const n of parsed.cardNames) {
+    const card = await getCardByName(n);
+    if (!card) {
+      unresolvedNames.push(n);
+      continue;
+    }
+    if (commanderIdSet.has(card.id)) continue; // already seated as commander
+    if (!isWithinColorIdentity(card, deck.colorIdentity)) {
+      droppedOffColor.push(card.name);
+      continue;
+    }
+    await pool.query(
+      `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'mainboard')
+       ON CONFLICT (deck_id, card_id) DO NOTHING`,
+      [deck.id, card.id],
+    );
+    resolvedCount++;
+  }
+
+  const finalDeck = await getDeckDetail(deck.id);
+  return { deck: finalDeck, resolvedCount, unresolvedNames, droppedOffColor };
 }

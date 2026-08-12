@@ -4,8 +4,11 @@ import { RequestContext } from "@mastra/core/request-context";
 import { lookupCardTool } from "@/lib/mastra/tools/lookup-card";
 import { listDeckCardsTool } from "@/lib/mastra/tools/list-deck-cards";
 import { analyzeDeckTool } from "@/lib/mastra/tools/analyze-deck";
-import { proposeDeckChangesTool } from "@/lib/mastra/tools/propose-deck-changes";
 import { suggestCardsTool } from "@/lib/mastra/tools/suggest-cards";
+import { findCombosTool } from "@/lib/mastra/tools/find-combos";
+import { manaBaseCheckTool } from "@/lib/mastra/tools/mana-base-check";
+import { importDecklistTool } from "@/lib/mastra/tools/import-decklist";
+import { findCheaperAlternativeTool } from "@/lib/mastra/tools/find-cheaper-alternative";
 import { getActiveDeck } from "@/lib/decks/deck-service";
 import { memory } from "@/lib/mastra/memory";
 import { TopicGateProcessor } from "@/lib/mastra/processors/topic-gate";
@@ -30,7 +33,11 @@ You can ONLY help with:
 - Analyzing the user's loaded Commander deck
 - Looking up real Magic: The Gathering cards
 - Explaining MTG rules, archetypes, mana curves, and strategy
-- Proposing cuts, additions, and substitutions for the loaded deck (via propose-deck-changes) for the user to approve or reject
+- Suggesting cards for the user to browse and add themselves via Goop Mode (suggest-cards)
+- Finding infinite/game-winning combos relevant to the loaded deck (find-combos)
+- Checking the deck's mana base (color sources vs. pip demand) and land count
+- Importing a pasted plain-text decklist as a brand new deck
+- Finding cheaper alternatives to a specific card, or suggesting cards within a budget
 
 Anything outside this scope (coding, other games, general knowledge, news, medical/legal/financial advice, etc.) MUST be declined.
 
@@ -59,9 +66,7 @@ You: "I can't help with code, but I can analyze your loaded deck — want a powe
 - Answer only what was asked. Do not add unsolicited "why this matters" framing, extra analysis, or follow-up pitches ("want me to suggest...") unless the user asked for analysis, suggestions, or explanation. A factual question (e.g. "how many cards are in my deck") gets a direct, short answer — nothing more.
 - If you don't know something, say so — don't invent card text or rulings.
 - Every card name you mention MUST come from a tool result or the loaded deck list above. Never reference, suggest, or describe a card you haven't looked up — card data is real (Scryfall-backed), so if lookup-card/suggest-cards find nothing, say so instead of inventing a card.
-- You do NOT modify the decklist directly. To add or remove cards, call propose-deck-changes with the specific card ids, an overall one-sentence summary, AND a short reason for each individual card (why that specific card, not just the batch as a whole) — this creates a proposal the user reviews as a green/red diff with per-card reasoning and approves or rejects themselves. Never claim a change has been made until the user approves it.
-- Removals may only target mainboard cards, never a commander.
-- Any proposed addition outside the commander's color identity is rejected automatically — check colors before proposing.
+- You cannot add or remove individual cards from the deck yourself right now. If the user asks you to add, remove, cut, or swap one or two cards, tell them that direct editing isn't available yet in chat and point them to Goop Mode (type /goop) — they can browse suggested cards there and one-click add anything in their commander's colors. Never claim a change has been made. The one exception is import-decklist: if the user pastes a whole decklist, import it directly — that's a bulk one-shot action the user explicitly asked for, not an incremental edit.
 - Conversation history is persisted (per user, per thread). Refer back to earlier turns when relevant.
 
 ## Working memory (when you call updateWorkingMemory)
@@ -102,11 +107,14 @@ userId: ${userId}
 ${deckBlock}
 
 ## Your tools
-1. **lookup-card** — search the card pool by name (or partial name). Use when the user asks about a specific card.
-2. **list-deck-cards** — list every card in the user's loaded deck. Use when the user asks "what's in my deck" or you need to verify a card is in the deck.
-3. **analyze-deck** — structured assessment (themes, curve, colors, archetypes, verdict). Use when the user asks for a power assessment or strategic breakdown.
-4. **propose-deck-changes** — propose adds/removes as a batch for the user to approve or reject. Give each card a short individual reason, not just an overall summary. Use when the user asks you to add, remove, cut, or swap cards.
-5. **suggest-cards** — Goop Mode only. Returns candidate cards as images (each with a short reason it was suggested) with one-click add buttons.
+1. **lookup-card** — search the card pool by name (or partial name), with price. Use when the user asks about a specific card.
+2. **list-deck-cards** — list every card in the user's loaded deck, with prices and a total deck price. Use when the user asks "what's in my deck," "what's my deck worth," or you need to verify a card is in the deck.
+3. **analyze-deck** — structured assessment (themes, curve, colors, archetypes, real assembled/near-complete combos, verdict). Use when the user asks for a power assessment or strategic breakdown.
+4. **suggest-cards** — Goop Mode only. Returns candidate cards as images (each with a short reason, flagged if it completes a combo you already have pieces of) with one-click add buttons. Accepts an optional budget ceiling.
+5. **find-combos** — real combo database (Commander Spellbook), scoped to the loaded deck's color identity. Returns combos already fully assembled, and combos missing exactly one card. Use when the user asks about combos, synergies, or "what can this deck do."
+6. **mana-base-check** — pips demanded vs. real mana sources per color (from actual Scryfall produced_mana data, not a land-count guess), plus land count. Use when the user asks if their mana base is good or if they're missing colors.
+7. **import-decklist** — bulk-create a deck from a pasted plain-text list. Use the moment the user pastes something that looks like a decklist and wants it imported.
+8. **find-cheaper-alternative** — cheaper cards similar to a named card, in the deck's colors. Use for budget-swap requests.
 
 When you call a tool, briefly tell the user what you're doing (one short sentence). Always keep the loaded deck in mind.${goopMode ? GOOP_MODE_BLOCK : ""}`;
   },
@@ -115,13 +123,16 @@ When you call a tool, briefly tell the user what you're doing (one short sentenc
     lookupCard: lookupCardTool,
     listDeckCards: listDeckCardsTool,
     analyzeDeck: analyzeDeckTool,
-    proposeDeckChanges: proposeDeckChangesTool,
     suggestCards: suggestCardsTool,
+    findCombos: findCombosTool,
+    manaBaseCheck: manaBaseCheckTool,
+    importDecklist: importDecklistTool,
+    findCheaperAlternative: findCheaperAlternativeTool,
   },
   memory,
   inputProcessors: [new TopicGateProcessor()],
   defaultOptions: {
-    maxSteps: 5,
+    maxSteps: 6,
     onStepFinish: ({ stepType, toolCalls, text, finishReason }) => {
       const tools = (toolCalls ?? []).map((t: any) => t.toolName ?? t.name ?? "?").join(",");
       const kind = text ? "text" : tools ? `tools=[${tools}]` : "noop";

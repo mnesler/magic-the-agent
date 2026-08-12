@@ -2,6 +2,7 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { getActiveDeck } from "@/lib/decks/deck-service";
+import { findCombosForDeck } from "@/lib/cards/combo-repo";
 import type { MTGCard } from "@/lib/cards/types";
 
 // Real Scryfall data has no hand-curated theme tags (Phase 1's mock pool
@@ -16,10 +17,35 @@ const ARCHETYPE_PATTERNS: { key: string; label: string; pattern: RegExp }[] = [
   { key: "sacrifice", label: "Sacrifice / aristocrats", pattern: /sacrifice (a|another)/i },
 ];
 
+// NOTE ON WHAT WE DON'T USE: the legacy combos table has a `bracket_tag`
+// column (E/R/S/P/C/O) that looked like it might be a power-bracket rating
+// at a glance. Checked it directly: one tag (E) covers 87% of rows with
+// the *lowest* average popularity of any tag, which reads as a catch-all
+// category, not an ordered power scale, and there's no documentation for
+// what these letters mean. Rather than present a guess as fact, the power
+// verdict below is grounded only in things we can vouch for: real assembled
+// combos (via find-combos' own logic) and their real Spellbook popularity
+// counts, plus the existing text-pattern archetype signal.
+function verdictFor(archetypeCount: number, assembledCount: number): string {
+  if (assembledCount >= 2) {
+    return `High power — ${assembledCount} real combos assembled in this deck, plus ${archetypeCount} supporting engine(s). Likely cEDH-adjacent.`;
+  }
+  if (assembledCount === 1) {
+    return `Mid-to-high power — one real combo is fully assembled, plus ${archetypeCount} supporting engine(s).`;
+  }
+  if (archetypeCount >= 3) {
+    return "High power — multiple overlapping engines, though no fully-assembled combo was found. Cuttable at casual tables, strong at cEDH-adjacent tables.";
+  }
+  if (archetypeCount === 2) {
+    return "Mid-power — focused strategy with redundancy.";
+  }
+  return "Casual — single-archetype, light interaction.";
+}
+
 export const analyzeDeckTool = createTool({
   id: "analyze-deck",
   description:
-    "Analyze the user's Commander deck and produce a structured assessment: theme tags, mana curve, color balance, win-con archetypes, and a brief power-level verdict. Use this when the user asks for a deck overview, power assessment, or strategic breakdown.",
+    "Analyze the user's Commander deck and produce a structured assessment: theme tags, mana curve, color balance, win-con archetypes, real assembled/near-complete combos, and a power-level verdict grounded in that combo data. Use this when the user asks for a deck overview, power assessment, or strategic breakdown.",
   inputSchema: z.object({}),
   outputSchema: z.object({
     hasDeck: z.boolean(),
@@ -29,6 +55,8 @@ export const analyzeDeckTool = createTool({
     curve: z.record(z.string(), z.number()),
     colorCount: z.record(z.string(), z.number()),
     archetypes: z.array(z.string()),
+    assembledCombos: z.array(z.string()),
+    nearCompleteCombos: z.array(z.string()),
     verdict: z.string(),
   }),
   execute: async (_input, { requestContext }) => {
@@ -46,6 +74,8 @@ export const analyzeDeckTool = createTool({
         curve: {},
         colorCount: {},
         archetypes: [],
+        assembledCombos: [],
+        nearCompleteCombos: [],
         verdict: "No deck loaded yet.",
       };
     }
@@ -77,12 +107,17 @@ export const analyzeDeckTool = createTool({
     }
     if (archetypes.length === 0) archetypes.push("Midrange");
 
-    const verdict =
-      archetypes.length >= 3
-        ? "High power — multiple overlapping engines. Cuttable at casual tables, strong at cEDH-adjacent tables."
-        : archetypes.length === 2
-          ? "Mid-power — focused strategy with redundancy."
-          : "Casual — single-archetype, light interaction.";
+    const ownedIds = allCards.map((c) => c.id);
+    const { assembled, nearComplete } = await findCombosForDeck(ownedIds, deck.colorIdentity, {
+      assembledLimit: 10,
+      nearCompleteLimit: 5,
+    });
+    const assembledCombos = assembled.map(
+      (c) => `${c.cardNames.join(" + ")} → ${c.produces.join(", ")}`,
+    );
+    const nearCompleteCombos = nearComplete.map(
+      (c) => `${c.cardNames.join(" + ")} (missing ${c.missingCardName}) → ${c.produces.join(", ")}`,
+    );
 
     return {
       hasDeck: true,
@@ -92,7 +127,9 @@ export const analyzeDeckTool = createTool({
       curve,
       colorCount,
       archetypes,
-      verdict,
+      assembledCombos,
+      nearCompleteCombos,
+      verdict: verdictFor(archetypes.length, assembled.length),
     };
   },
 });

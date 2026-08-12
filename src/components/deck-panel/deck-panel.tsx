@@ -1,18 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { DeckChangeProposal, DeckDetail, DeckSummary } from "@/lib/decks/types";
+import type { DeckDetail, DeckSummary } from "@/lib/decks/types";
 import { CommanderCard } from "./commander-card";
 import { CardList } from "./card-list";
-import { DiffView } from "./diff-view";
 import { DeckSwitcher } from "./deck-switcher";
 import { CreateDeckModal } from "./create-deck-modal";
 import { RenameDeleteControls } from "./rename-delete-controls";
 
+// The "Proposed Changes" diff view (DiffView, plus the proposal fetch/
+// approve/reject wiring that used to live here) is temporarily disabled --
+// it's moving to a new location. The component and its API routes are
+// untouched; only this panel's wiring was removed.
 export function DeckPanel({ refreshKey }: { refreshKey: number }) {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [activeDeck, setActiveDeck] = useState<DeckDetail | null | undefined>(undefined);
-  const [proposal, setProposal] = useState<DeckChangeProposal | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [localVersion, setLocalVersion] = useState(0);
   const bump = () => setLocalVersion((v) => v + 1);
@@ -27,15 +29,6 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
     const { deck } = await activeRes.json();
     setDecks(deckList);
     setActiveDeck(deck);
-    if (deck) {
-      const propRes = await fetch(`/api/decks/${deck.id}/proposals`);
-      if (propRes.ok) {
-        const { proposal: p } = await propRes.json();
-        setProposal(p);
-      }
-    } else {
-      setProposal(null);
-    }
   }, []);
 
   useEffect(() => {
@@ -45,22 +38,6 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
 
   const handleSelect = async (deckId: string) => {
     await fetch(`/api/decks/${deckId}/activate`, { method: "POST" });
-    bump();
-  };
-
-  const handleApprove = async () => {
-    if (!activeDeck || !proposal) return;
-    await fetch(`/api/decks/${activeDeck.id}/proposals/${proposal.id}/approve`, {
-      method: "POST",
-    });
-    bump();
-  };
-
-  const handleReject = async () => {
-    if (!activeDeck || !proposal) return;
-    await fetch(`/api/decks/${activeDeck.id}/proposals/${proposal.id}/reject`, {
-      method: "POST",
-    });
     bump();
   };
 
@@ -129,10 +106,6 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
           <RenameDeleteControls deck={activeDeck} onRenamed={bump} onDeleted={bump} />
 
           <CommanderCard commanders={activeDeck.commanders} />
-
-          {proposal && (
-            <DiffView proposal={proposal} onApprove={handleApprove} onReject={handleReject} />
-          )}
 
           <div
             style={{

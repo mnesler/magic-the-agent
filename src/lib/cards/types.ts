@@ -11,6 +11,8 @@ export interface MTGCard {
   rarity: "common" | "uncommon" | "rare" | "mythic";
   text: string;
   imageUrl: string;
+  producedMana: ManaColor[]; // what mana this card can add, if any -- for the mana-base checker
+  priceUsd: number | null;
   // No `themes` field -- Scryfall has no equivalent to Phase 1's hand-curated
   // tags; analyze-deck.ts approximates the same signal via text/type regexes.
 }
