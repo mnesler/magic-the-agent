@@ -19,6 +19,15 @@ export function CreateDeckModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Escape closes the modal, matching the click-on-backdrop affordance.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   // ~2000 real commander-eligible cards can't be listed client-side at
   // once -- debounced live search against the real catalog instead.
   useEffect(() => {
@@ -82,14 +91,19 @@ export function CreateDeckModal({
       }}
       onClick={onClose}
     >
-      <div
+      <form
         onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
         style={{
           background: "var(--bg-elev)",
           border: "1px solid var(--border)",
           borderRadius: "8px",
           padding: "1.25rem",
           width: 380,
+          maxWidth: "92vw",
           maxHeight: "80vh",
           overflowY: "auto",
         }}
@@ -99,6 +113,7 @@ export function CreateDeckModal({
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Deck name"
+          autoFocus
           style={{
             width: "100%",
             background: "var(--bg-elev-2)",
@@ -114,6 +129,22 @@ export function CreateDeckModal({
         <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginBottom: "0.4rem" }}>
           Pick 1 or 2 commanders ({selected.length}/2 selected)
         </div>
+
+        {selected.length === 2 && (
+          <div
+            style={{
+              fontSize: "0.72rem",
+              color: "var(--accent-bright)",
+              border: "1px solid var(--accent)",
+              borderRadius: "4px",
+              padding: "0.3rem 0.5rem",
+              marginBottom: "0.5rem",
+            }}
+          >
+            Two commanders are only legal if both have Partner (or a similar
+            pairing ability) — otherwise creation will be rejected.
+          </div>
+        )}
 
         {selected.length > 0 && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginBottom: "0.5rem" }}>
@@ -141,6 +172,10 @@ export function CreateDeckModal({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search commanders by name..."
+          onKeyDown={(e) => {
+            // Enter here means "search", not "create the deck".
+            if (e.key === "Enter") e.preventDefault();
+          }}
           style={{
             width: "100%",
             background: "var(--bg-elev-2)",
@@ -195,8 +230,7 @@ export function CreateDeckModal({
         {error && <div style={{ color: "#ff8888", fontSize: "0.75rem", marginBottom: "0.5rem" }}>{error}</div>}
         <div style={{ display: "flex", gap: "0.5rem" }}>
           <button
-            type="button"
-            onClick={submit}
+            type="submit"
             disabled={busy || !name.trim() || selected.length === 0}
             style={{
               flex: 1,
@@ -226,7 +260,7 @@ export function CreateDeckModal({
             Cancel
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

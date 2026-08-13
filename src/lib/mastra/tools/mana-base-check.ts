@@ -64,7 +64,11 @@ export const manaBaseCheckTool = createTool({
       return { hasDeck: false, landCount: 0, manaSourceCount: 0, colors: [], warnings: [] };
     }
 
-    const allCards = [...deck.commanders, ...deck.cards];
+    // Expand qty so 13 Forests count as 13 lands / 13 green sources.
+    const allCards = [
+      ...deck.commanders,
+      ...deck.cards.flatMap((e) => Array(e.qty).fill(e.card) as MTGCard[]),
+    ];
     const landCount = allCards.filter((c) => c.type.includes("Land")).length;
     const manaSourceCount = allCards.filter((c) => c.producedMana.length > 0).length;
 

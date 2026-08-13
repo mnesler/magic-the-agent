@@ -61,7 +61,7 @@ export const findCheaperAlternativeTool = createTool({
     const ceiling = maxPriceUsd ?? (target.priceUsd ?? undefined);
     const inDeckIds = new Set([
       ...deck.commanders.map((c) => c.id),
-      ...deck.cards.map((c) => c.id),
+      ...deck.cards.map((e) => e.card.id),
       target.id,
     ]);
 

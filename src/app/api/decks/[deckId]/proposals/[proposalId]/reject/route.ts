@@ -7,10 +7,10 @@ type Params = { params: Promise<{ deckId: string; proposalId: string }> };
 export async function POST(_req: Request, { params }: Params) {
   const { userId } = await auth();
   if (!userId) return new Response("Unauthorized", { status: 401 });
-  const { proposalId } = await params;
+  const { deckId, proposalId } = await params;
 
   try {
-    await rejectProposal(proposalId, userId);
+    await rejectProposal(proposalId, userId, deckId);
     return new Response(null, { status: 204 });
   } catch (err) {
     return errorResponse(err);

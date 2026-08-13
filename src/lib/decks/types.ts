@@ -10,12 +10,19 @@ export interface DeckSummary {
   updatedAt: string;
 }
 
+// A mainboard slot: one entry per distinct card. qty > 1 only for basic
+// lands / "any number" cards (see canHaveAnyNumber in card-repo).
+export interface DeckCardEntry {
+  card: MTGCard;
+  qty: number;
+}
+
 export interface DeckDetail {
   id: string;
   ownerUserId: string;
   name: string;
-  commanders: MTGCard[];
-  cards: MTGCard[]; // mainboard only
+  commanders: MTGCard[]; // always qty 1
+  cards: DeckCardEntry[]; // mainboard only
   colorIdentity: ManaColor[];
   createdAt: string;
   updatedAt: string;
@@ -25,6 +32,7 @@ export type ProposalStatus = "pending" | "approved" | "rejected" | "superseded";
 
 export interface ProposalCardEntry {
   cardId: string;
+  qty: number;
   reason?: string;
   name: string;
   manaCost: string;

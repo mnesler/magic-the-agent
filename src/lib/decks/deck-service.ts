@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db/pool";
 import {
+  canHaveAnyNumber,
   getCardById,
   getCardByName,
   getCardsByIds,
@@ -12,12 +13,17 @@ import { parseDecklistText } from "./decklist-parser";
 import { getColorIdentity, isWithinColorIdentity } from "./color-identity";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import type {
+  DeckCardEntry,
   DeckChangeProposal,
   DeckDetail,
   DeckSummary,
   ProposalCardEntry,
   ProposalStatus,
 } from "./types";
+
+const MAX_QTY = 99;
+const clampQty = (qty: number | undefined, fallback = 1): number =>
+  Math.min(MAX_QTY, Math.max(1, Math.round(qty ?? fallback)));
 
 async function requireCard(cardId: string): Promise<MTGCard> {
   const card = await getCardById(cardId);
@@ -30,29 +36,36 @@ async function requireCard(cardId: string): Promise<MTGCard> {
 async function loadDeckCardRows(
   client: PoolClient | typeof pool,
   deckId: string,
-): Promise<{ cardId: string; role: "commander" | "mainboard" }[]> {
+): Promise<{ cardId: string; role: "commander" | "mainboard"; qty: number }[]> {
   const { rows } = await client.query(
-    `SELECT card_id, role FROM mta_deck_cards WHERE deck_id = $1`,
+    `SELECT card_id, role, qty FROM mta_deck_cards WHERE deck_id = $1`,
     [deckId],
   );
-  return rows.map((r) => ({ cardId: r.card_id as string, role: r.role }));
+  return rows.map((r) => ({
+    cardId: r.card_id as string,
+    role: r.role,
+    qty: Number(r.qty ?? 1),
+  }));
 }
 
-// Throws if any card_id can't be resolved -- used when loading a deck the
-// user is about to actively work with (getDeckDetail/getActiveDeck), where
-// a silently-dropped mainboard card would be a worse surprise than a clear
-// error.
-async function hydrateCardRowsStrict(
-  cardRows: { cardId: string; role: "commander" | "mainboard" }[],
-): Promise<{ commanders: MTGCard[]; cards: MTGCard[] }> {
+// Lenient on unresolvable card_ids (e.g. a legacy row that was never
+// remapped): warn and drop the row rather than failing the whole deck load
+// -- a strict throw here used to 500 every chat request over one bad row,
+// while listDecks quietly tolerated the same id.
+async function hydrateCardRows(
+  cardRows: { cardId: string; role: "commander" | "mainboard"; qty: number }[],
+): Promise<{ commanders: MTGCard[]; cards: DeckCardEntry[] }> {
   const cardMap = await getCardsByIds(cardRows.map((r) => r.cardId));
   const commanders: MTGCard[] = [];
-  const cards: MTGCard[] = [];
+  const cards: DeckCardEntry[] = [];
   for (const row of cardRows) {
     const card = cardMap.get(row.cardId);
-    if (!card) throw new ValidationError(`Unknown card id: ${row.cardId}`);
+    if (!card) {
+      console.warn(`[deck] dropping unresolvable card_id: ${row.cardId}`);
+      continue;
+    }
     if (row.role === "commander") commanders.push(card);
-    else cards.push(card);
+    else cards.push({ card, qty: row.qty });
   }
   return { commanders, cards };
 }
@@ -68,7 +81,7 @@ async function buildDeckDetail(
   },
 ): Promise<DeckDetail> {
   const cardRows = await loadDeckCardRows(client, deckRow.id);
-  const { commanders, cards } = await hydrateCardRowsStrict(cardRows);
+  const { commanders, cards } = await hydrateCardRows(cardRows);
 
   return {
     id: deckRow.id,
@@ -84,6 +97,7 @@ async function buildDeckDetail(
 
 interface RawProposalEntry {
   cardId: string;
+  qty?: number; // absent in legacy rows -- read as 1
   reason?: string;
 }
 
@@ -126,6 +140,7 @@ async function hydrateProposal(raw: RawProposal): Promise<DeckChangeProposal> {
     const card = cardMap.get(entry.cardId);
     return {
       cardId: entry.cardId,
+      qty: entry.qty ?? 1,
       reason: entry.reason,
       name: card?.name ?? entry.cardId,
       manaCost: card?.manaCost ?? "",
@@ -162,14 +177,14 @@ export async function listDecks(userId: string): Promise<DeckSummary[]> {
 
   const deckIds = deckRows.map((r) => r.id);
   const { rows: cardRows } = await pool.query(
-    `SELECT deck_id, card_id, role FROM mta_deck_cards WHERE deck_id = ANY($1::uuid[])`,
+    `SELECT deck_id, card_id, role, qty FROM mta_deck_cards WHERE deck_id = ANY($1::uuid[])`,
     [deckIds],
   );
   const cardMap = await getCardsByIds(cardRows.map((r) => r.card_id));
-  const byDeck = new Map<string, { cardId: string; role: string }[]>();
+  const byDeck = new Map<string, { cardId: string; role: string; qty: number }[]>();
   for (const row of cardRows) {
     const list = byDeck.get(row.deck_id) ?? [];
-    list.push({ cardId: row.card_id, role: row.role });
+    list.push({ cardId: row.card_id, role: row.role, qty: Number(row.qty ?? 1) });
     byDeck.set(row.deck_id, list);
   }
 
@@ -185,7 +200,9 @@ export async function listDecks(userId: string): Promise<DeckSummary[]> {
       id: row.id,
       name: row.name,
       commanders,
-      cardCount: rows.filter((r) => r.role === "mainboard").length,
+      cardCount: rows
+        .filter((r) => r.role === "mainboard")
+        .reduce((sum, r) => sum + r.qty, 0),
       isActive: row.is_active,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
@@ -255,14 +272,22 @@ export async function createDeck(
 }
 
 export async function renameDeck(
+  userId: string,
   deckId: string,
   name: string,
 ): Promise<DeckDetail> {
+  const { rows: owned } = await pool.query(
+    `SELECT owner_user_id FROM mta_decks WHERE id = $1`,
+    [deckId],
+  );
+  if (owned.length === 0) throw new NotFoundError("Deck not found");
+  if (owned[0].owner_user_id !== userId) {
+    throw new ForbiddenError("You do not own this deck");
+  }
   const { rows } = await pool.query(
     `UPDATE mta_decks SET name = $1, updated_at = now() WHERE id = $2 RETURNING *`,
     [name, deckId],
   );
-  if (rows.length === 0) throw new NotFoundError("Deck not found");
   return buildDeckDetail(pool, rows[0]);
 }
 
@@ -408,18 +433,20 @@ export async function proposeChanges(args: {
   deckId: string;
   userId: string;
   threadId?: string;
-  adds: { cardId: string; reason?: string }[];
-  removes: { cardId: string; reason?: string }[];
+  adds: { cardId: string; qty?: number; reason?: string }[];
+  removes: { cardId: string; qty?: number; reason?: string }[];
   summary?: string;
 }): Promise<{
-  proposal: DeckChangeProposal;
+  proposal: DeckChangeProposal | null;
   rejectedAdds: { cardId: string; reason: string }[];
+  rejectedRemoves: { cardId: string; reason: string }[];
 }> {
   const deck = await getDeckDetail(args.deckId);
-  const inDeckIds = new Set([
-    ...deck.commanders.map((c) => c.id),
-    ...deck.cards.map((c) => c.id),
-  ]);
+  if (deck.ownerUserId !== args.userId) {
+    throw new ForbiddenError("You do not own this deck");
+  }
+  const commanderIds = new Set(deck.commanders.map((c) => c.id));
+  const mainboardQty = new Map(deck.cards.map((e) => [e.card.id, e.qty]));
 
   const addCardMap = await getCardsByIds(args.adds.map((a) => a.cardId));
   const rejectedAdds: { cardId: string; reason: string }[] = [];
@@ -430,8 +457,16 @@ export async function proposeChanges(args: {
       rejectedAdds.push({ cardId: add.cardId, reason: "Unknown card" });
       continue;
     }
-    if (inDeckIds.has(card.id)) {
-      rejectedAdds.push({ cardId: add.cardId, reason: "Already in the deck" });
+    if (commanderIds.has(card.id)) {
+      rejectedAdds.push({ cardId: add.cardId, reason: "Already the commander" });
+      continue;
+    }
+    const anyNumber = canHaveAnyNumber(card);
+    if (mainboardQty.has(card.id) && !anyNumber) {
+      rejectedAdds.push({
+        cardId: add.cardId,
+        reason: "Already in the deck (singleton)",
+      });
       continue;
     }
     if (!isWithinColorIdentity(card, deck.colorIdentity)) {
@@ -441,11 +476,42 @@ export async function proposeChanges(args: {
       });
       continue;
     }
-    acceptedAdds.push({ cardId: card.id, reason: add.reason });
+    let qty = clampQty(add.qty);
+    let reason = add.reason;
+    if (qty > 1 && !anyNumber) {
+      // Commander is singleton -- keep the add but clamp, and say so.
+      reason = reason ? `${reason} (clamped to 1 copy: singleton)` : "clamped to 1 copy: singleton";
+      qty = 1;
+    }
+    acceptedAdds.push({ cardId: card.id, qty, reason });
   }
 
-  const mainboardIds = new Set(deck.cards.map((c) => c.id));
-  const acceptedRemoves = args.removes.filter((r) => mainboardIds.has(r.cardId));
+  const rejectedRemoves: { cardId: string; reason: string }[] = [];
+  const acceptedRemoves: RawProposalEntry[] = [];
+  for (const remove of args.removes) {
+    const currentQty = mainboardQty.get(remove.cardId);
+    if (currentQty === undefined) {
+      rejectedRemoves.push({
+        cardId: remove.cardId,
+        reason: commanderIds.has(remove.cardId)
+          ? "Commanders cannot be removed"
+          : "Not in the mainboard",
+      });
+      continue;
+    }
+    // Omitted qty = remove ALL copies; explicit qty is clamped to what's
+    // actually there so approve is deterministic.
+    const qty = Math.min(clampQty(remove.qty, currentQty), currentQty);
+    acceptedRemoves.push({ cardId: remove.cardId, qty, reason: remove.reason });
+  }
+
+  // Every add/remove got rejected (bad ids, off-color, already in deck).
+  // Don't create a proposal with an empty diff: it would render an Approve
+  // button with nothing under it to actually approve, silently doing
+  // nothing when clicked.
+  if (acceptedAdds.length === 0 && acceptedRemoves.length === 0) {
+    return { proposal: null, rejectedAdds, rejectedRemoves };
+  }
 
   const client = await pool.connect();
   try {
@@ -471,7 +537,7 @@ export async function proposeChanges(args: {
     );
     await client.query("COMMIT");
     const proposal = await hydrateProposal(proposalFromRow(rows[0]));
-    return { proposal, rejectedAdds };
+    return { proposal, rejectedAdds, rejectedRemoves };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -491,10 +557,37 @@ export async function getPendingProposal(
   return hydrateProposal(proposalFromRow(rows[0]));
 }
 
+// Used by the inline chat diff card to recover a proposal's current status
+// after a page reload replays chat history -- the tool result embedded in
+// the message only carries the proposal as it looked the moment it was
+// created, not whether the user has since approved/rejected it.
+export async function getProposalById(
+  proposalId: string,
+  userId: string,
+  deckId?: string,
+): Promise<DeckChangeProposal | null> {
+  const { rows } = await pool.query(
+    `SELECT p.*, d.owner_user_id
+     FROM mta_deck_change_proposals p
+     JOIN mta_decks d ON d.id = p.deck_id
+     WHERE p.id = $1`,
+    [proposalId],
+  );
+  if (rows.length === 0) return null;
+  if (rows[0].owner_user_id !== userId) {
+    throw new ForbiddenError("You do not own this deck");
+  }
+  if (deckId !== undefined && rows[0].deck_id !== deckId) {
+    throw new NotFoundError("Proposal not found for this deck");
+  }
+  return hydrateProposal(proposalFromRow(rows[0]));
+}
+
 async function resolveProposalGuarded(
   client: PoolClient,
   proposalId: string,
   userId: string,
+  expectedDeckId?: string,
 ): Promise<{ proposal: RawProposal; deckId: string }> {
   const { rows } = await client.query(
     `SELECT p.*, d.owner_user_id
@@ -508,6 +601,9 @@ async function resolveProposalGuarded(
   if (rows[0].owner_user_id !== userId) {
     throw new ForbiddenError("You do not own this deck");
   }
+  if (expectedDeckId !== undefined && rows[0].deck_id !== expectedDeckId) {
+    throw new NotFoundError("Proposal not found for this deck");
+  }
   if (rows[0].status !== "pending") {
     throw new ConflictError("Proposal has already been resolved");
   }
@@ -517,6 +613,7 @@ async function resolveProposalGuarded(
 export async function approveProposal(
   proposalId: string,
   userId: string,
+  expectedDeckId?: string,
 ): Promise<DeckDetail> {
   const client = await pool.connect();
   try {
@@ -525,20 +622,35 @@ export async function approveProposal(
       client,
       proposalId,
       userId,
+      expectedDeckId,
     );
 
     for (const add of proposal.adds) {
+      // The role guard makes a freak conflict against a commander row a
+      // no-op instead of corrupting its qty.
       await client.query(
-        `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'mainboard')
-         ON CONFLICT (deck_id, card_id) DO NOTHING`,
-        [deckId, add.cardId],
+        `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', $3)
+         ON CONFLICT (deck_id, card_id) DO UPDATE
+           SET qty = mta_deck_cards.qty + EXCLUDED.qty
+           WHERE mta_deck_cards.role = 'mainboard'`,
+        [deckId, add.cardId, add.qty ?? 1],
       );
     }
     for (const remove of proposal.removes) {
-      await client.query(
-        `DELETE FROM mta_deck_cards WHERE deck_id = $1 AND card_id = $2 AND role = 'mainboard'`,
-        [deckId, remove.cardId],
+      // Delete-first, decrement-second: decrementing to 0 would trip the
+      // CHECK (qty >= 1) constraint before a cleanup delete could run.
+      const { rowCount } = await client.query(
+        `DELETE FROM mta_deck_cards
+         WHERE deck_id = $1 AND card_id = $2 AND role = 'mainboard' AND qty <= $3`,
+        [deckId, remove.cardId, remove.qty ?? 1],
       );
+      if (rowCount === 0) {
+        await client.query(
+          `UPDATE mta_deck_cards SET qty = qty - $3
+           WHERE deck_id = $1 AND card_id = $2 AND role = 'mainboard'`,
+          [deckId, remove.cardId, remove.qty ?? 1],
+        );
+      }
     }
     await client.query(
       `UPDATE mta_deck_change_proposals SET status = 'approved', resolved_at = now() WHERE id = $1`,
@@ -561,11 +673,12 @@ export async function approveProposal(
 export async function rejectProposal(
   proposalId: string,
   userId: string,
+  expectedDeckId?: string,
 ): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await resolveProposalGuarded(client, proposalId, userId);
+    await resolveProposalGuarded(client, proposalId, userId, expectedDeckId);
     await client.query(
       `UPDATE mta_deck_change_proposals SET status = 'rejected', resolved_at = now() WHERE id = $1`,
       [proposalId],
@@ -589,11 +702,12 @@ export async function quickAddCard(args: {
     throw new ForbiddenError("You do not own this deck");
   }
   const card = await requireCard(args.cardId);
-  const inDeckIds = new Set([
-    ...deck.commanders.map((c) => c.id),
-    ...deck.cards.map((c) => c.id),
-  ]);
-  if (inDeckIds.has(card.id)) {
+  const commanderIds = new Set(deck.commanders.map((c) => c.id));
+  const inMainboard = deck.cards.some((e) => e.card.id === card.id);
+  if (commanderIds.has(card.id)) {
+    throw new ValidationError("Already the commander");
+  }
+  if (inMainboard && !canHaveAnyNumber(card)) {
     throw new ValidationError("Already in the deck");
   }
   if (!isWithinColorIdentity(card, deck.colorIdentity)) {
@@ -607,11 +721,13 @@ export async function quickAddCard(args: {
       `INSERT INTO mta_deck_change_proposals
          (deck_id, proposed_by_user_id, status, adds, removes, summary, resolved_at)
        VALUES ($1, $2, 'approved', $3::jsonb, '[]'::jsonb, $4, now())`,
-      [args.deckId, args.userId, JSON.stringify([{ cardId: card.id }]), "Goop Mode quick add"],
+      [args.deckId, args.userId, JSON.stringify([{ cardId: card.id, qty: 1 }]), "Goop Mode quick add"],
     );
     await client.query(
-      `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'mainboard')
-       ON CONFLICT (deck_id, card_id) DO NOTHING`,
+      `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', 1)
+       ON CONFLICT (deck_id, card_id) DO UPDATE
+         SET qty = mta_deck_cards.qty + 1
+         WHERE mta_deck_cards.role = 'mainboard'`,
       [args.deckId, card.id],
     );
     await client.query(`UPDATE mta_decks SET updated_at = now() WHERE id = $1`, [
@@ -632,6 +748,7 @@ export interface ImportDecklistResult {
   resolvedCount: number;
   unresolvedNames: string[];
   droppedOffColor: string[];
+  clampedToSingleton: string[];
 }
 
 // Bulk-creates a deck from a pasted plain-text decklist. Cards are inserted
@@ -660,8 +777,8 @@ export async function importDecklist(
   // No explicit "Commander:" section (or it didn't resolve) -- best-effort
   // guess: the first commander-eligible card found in the mainboard list.
   if (commanderIds.length === 0) {
-    for (const n of parsed.cardNames) {
-      const card = await getCardByName(n);
+    for (const entry of parsed.cards) {
+      const card = await getCardByName(entry.name);
       if (card && isCommanderEligible(card)) {
         commanderIds = [card.id];
         break;
@@ -679,12 +796,13 @@ export async function importDecklist(
   const commanderIdSet = new Set(commanderIds);
 
   const droppedOffColor: string[] = [];
+  const clampedToSingleton: string[] = [];
   let resolvedCount = commanderIds.length;
 
-  for (const n of parsed.cardNames) {
-    const card = await getCardByName(n);
+  for (const entry of parsed.cards) {
+    const card = await getCardByName(entry.name);
     if (!card) {
-      unresolvedNames.push(n);
+      unresolvedNames.push(entry.name);
       continue;
     }
     if (commanderIdSet.has(card.id)) continue; // already seated as commander
@@ -692,14 +810,19 @@ export async function importDecklist(
       droppedOffColor.push(card.name);
       continue;
     }
+    let qty = Math.max(1, entry.qty);
+    if (qty > 1 && !canHaveAnyNumber(card)) {
+      clampedToSingleton.push(card.name);
+      qty = 1;
+    }
     await pool.query(
-      `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'mainboard')
+      `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', $3)
        ON CONFLICT (deck_id, card_id) DO NOTHING`,
-      [deck.id, card.id],
+      [deck.id, card.id, qty],
     );
-    resolvedCount++;
+    resolvedCount += qty;
   }
 
   const finalDeck = await getDeckDetail(deck.id);
-  return { deck: finalDeck, resolvedCount, unresolvedNames, droppedOffColor };
+  return { deck: finalDeck, resolvedCount, unresolvedNames, droppedOffColor, clampedToSingleton };
 }

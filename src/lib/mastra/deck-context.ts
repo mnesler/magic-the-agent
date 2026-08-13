@@ -9,12 +9,33 @@ export type ChatRequestContext = {
   // getRequestDeck below for why every deck-scoped tool and the agent's
   // system prompt must read this instead of independently re-querying.
   activeDeckId: string | null;
+  // The Mastra Memory thread this chat request belongs to -- lets tools
+  // stamp proposals with the thread that created them.
+  threadId: string | null;
 };
 
 export function getUserId(
   requestContext: RequestContext<ChatRequestContext> | undefined,
 ): string {
   return requestContext?.get("userId") ?? "anonymous";
+}
+
+export function getThreadId(
+  requestContext: RequestContext<ChatRequestContext> | undefined,
+): string | null {
+  return requestContext?.get("threadId") ?? null;
+}
+
+// Re-pins the request's active deck after a tool changes it mid-turn
+// (create-deck, switch-deck, delete-deck, import-decklist), so later steps
+// in the same turn read the NEW deck. getRequestDeck has no per-request
+// cache today -- it re-fetches on every call -- so this setter is the only
+// thing that needs to change; if a cache is ever added, invalidate it here.
+export function pinActiveDeck(
+  requestContext: RequestContext<ChatRequestContext> | undefined,
+  deckId: string | null,
+): void {
+  requestContext?.set("activeDeckId", deckId);
 }
 
 // A single chat request can span several LLM steps (a tool call, then a

@@ -86,7 +86,9 @@ sandbox.
 
 ## Driving the chat
 
-- Input: `page.locator("form input").first()`
+- Input: `page.locator("form textarea").first()` (a textarea since the
+  multi-line decklist-paste change -- `form input` matches nothing now).
+  Plain Enter sends; Shift+Enter is a newline.
 - Send: `page.getByRole("button", { name: "Send" })` -- it swaps to a
   "Stop" button while a response streams, and back to "Send" when done.
   Wait on that swap rather than a fixed timeout:

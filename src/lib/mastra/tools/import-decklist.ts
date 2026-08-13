@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { importDecklist } from "@/lib/decks/deck-service";
 import { ValidationError } from "@/lib/decks/errors";
+import { getUserId, pinActiveDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 
 export const importDecklistTool = createTool({
   id: "import-decklist",
@@ -20,15 +21,21 @@ export const importDecklistTool = createTool({
     resolvedCount: z.number().optional(),
     unresolvedNames: z.array(z.string()).optional(),
     droppedOffColor: z.array(z.string()).optional(),
+    clampedToSingleton: z
+      .array(z.string())
+      .optional()
+      .describe("Non-basic cards listed with qty > 1 that were clamped to a single copy"),
   }),
   execute: async ({ decklistText, name }, { requestContext }) => {
-    const userId =
-      (requestContext as RequestContext<{ userId: string }> | undefined)?.get(
-        "userId",
-      ) ?? "anonymous";
+    const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
+    const userId = getUserId(ctx);
 
     try {
       const result = await importDecklist(userId, name ?? "Imported Deck", decklistText);
+      // The import created and activated a new deck -- re-pin it so any
+      // later tool call in this same turn reads the new deck, not the one
+      // pinned when the request started.
+      pinActiveDeck(ctx, result.deck.id);
       return {
         success: true,
         deckName: result.deck.name,
@@ -36,6 +43,7 @@ export const importDecklistTool = createTool({
         resolvedCount: result.resolvedCount,
         unresolvedNames: result.unresolvedNames,
         droppedOffColor: result.droppedOffColor,
+        clampedToSingleton: result.clampedToSingleton,
       };
     } catch (err) {
       return {

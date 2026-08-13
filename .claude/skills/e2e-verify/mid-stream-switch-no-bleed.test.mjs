@@ -90,7 +90,7 @@ async function main() {
     await page.waitForTimeout(500);
     log("Deck B active. Firing a slow prompt about deck B, then switching to deck A mid-stream...");
 
-    await page.locator("form input").first().fill("Give me a power assessment");
+    await page.locator("form textarea").first().fill("Give me a power assessment");
     await page.getByRole("button", { name: "Send" }).click();
     await page.waitForTimeout(1500); // let the request actually start streaming
 
@@ -118,7 +118,7 @@ async function main() {
     });
     log(`  mid-stream reply mentions Atraxa (deck A): ${midStreamMentionsDeckA}  (want false)`);
 
-    await page.locator("form input").first().fill("What's in my deck now?");
+    await page.locator("form textarea").first().fill("What's in my deck now?");
     await page.getByRole("button", { name: "Send" }).click();
     await waitForResponseSettled(page);
     const followUpReply = await lastAgentReplyText(page);

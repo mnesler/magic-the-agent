@@ -19,6 +19,9 @@ export const suggestCardsTool = createTool({
   outputSchema: z.object({
     hasDeck: z.boolean(),
     goopModeActive: z.boolean(),
+    // Deck the suggestions were generated against -- quick-add must POST to
+    // this deck even if the user switches decks before clicking +.
+    deckId: z.string().optional(),
     query: z.string(),
     message: z.string().optional(),
     results: z.array(
@@ -70,7 +73,7 @@ export const suggestCardsTool = createTool({
 
     const inDeckIds = new Set([
       ...deck.commanders.map((c) => c.id),
-      ...deck.cards.map((c) => c.id),
+      ...deck.cards.map((e) => e.card.id),
     ]);
 
     const [{ results: matches, timing }, comboCheck] = await Promise.all([
@@ -101,6 +104,7 @@ export const suggestCardsTool = createTool({
     return {
       hasDeck: true,
       goopModeActive: true,
+      deckId: deck.id,
       query,
       message,
       results: matches.map((card) => {

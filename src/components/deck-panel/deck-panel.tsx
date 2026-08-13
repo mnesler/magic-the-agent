@@ -8,38 +8,59 @@ import { DeckSwitcher } from "./deck-switcher";
 import { CreateDeckModal } from "./create-deck-modal";
 import { RenameDeleteControls } from "./rename-delete-controls";
 
-// The "Proposed Changes" diff view (DiffView, plus the proposal fetch/
-// approve/reject wiring that used to live here) is temporarily disabled --
-// it's moving to a new location. The component and its API routes are
-// untouched; only this panel's wiring was removed.
-export function DeckPanel({ refreshKey }: { refreshKey: number }) {
+export function DeckPanel({
+  refreshKey,
+  onDeckStateChange,
+  className,
+}: {
+  refreshKey: number;
+  // Panel-driven deck changes (switch/rename/delete/create) must also reach
+  // the chat pane, whose proposal/quick-add buttons POST against the active
+  // deck id -- otherwise they hit the previously-active deck.
+  onDeckStateChange?: () => void;
+  // "deck-panel[ open]" from the layout -- drives the mobile drawer CSS.
+  className?: string;
+}) {
   const [decks, setDecks] = useState<DeckSummary[]>([]);
   const [activeDeck, setActiveDeck] = useState<DeckDetail | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [localVersion, setLocalVersion] = useState(0);
-  const bump = () => setLocalVersion((v) => v + 1);
+  // When the parent listens, its refreshKey bump triggers our reload; the
+  // local version counter is the standalone fallback.
+  const bump = onDeckStateChange ?? (() => setLocalVersion((v) => v + 1));
 
   const load = useCallback(async () => {
-    const [decksRes, activeRes] = await Promise.all([
-      fetch("/api/decks"),
-      fetch("/api/decks/active"),
-    ]);
-    if (!decksRes.ok || !activeRes.ok) return;
-    let { decks: deckList } = await decksRes.json();
-    const { deck } = await activeRes.json();
-    // First-ever load for a user races these two requests: /api/decks/active
-    // auto-seeds a deck row if none exists yet, but the parallel /api/decks
-    // list query can complete before that seed transaction commits and see
-    // nothing. If we got a deck back but an empty list, that seed just
-    // landed -- refetch once now that it's there.
-    if (deckList.length === 0 && deck) {
-      const retryRes = await fetch("/api/decks");
-      if (retryRes.ok) {
-        deckList = (await retryRes.json()).decks;
+    setLoadError(false);
+    try {
+      const [decksRes, activeRes] = await Promise.all([
+        fetch("/api/decks"),
+        fetch("/api/decks/active"),
+      ]);
+      // A failed load must not strand the panel on "Loading…" forever --
+      // surface it and offer a retry.
+      if (!decksRes.ok || !activeRes.ok) {
+        setLoadError(true);
+        return;
       }
+      let { decks: deckList } = await decksRes.json();
+      const { deck } = await activeRes.json();
+      // First-ever load for a user races these two requests: /api/decks/active
+      // auto-seeds a deck row if none exists yet, but the parallel /api/decks
+      // list query can complete before that seed transaction commits and see
+      // nothing. If we got a deck back but an empty list, that seed just
+      // landed -- refetch once now that it's there.
+      if (deckList.length === 0 && deck) {
+        const retryRes = await fetch("/api/decks");
+        if (retryRes.ok) {
+          deckList = (await retryRes.json()).decks;
+        }
+      }
+      setDecks(deckList);
+      setActiveDeck(deck);
+    } catch {
+      setLoadError(true);
     }
-    setDecks(deckList);
-    setActiveDeck(deck);
   }, []);
 
   useEffect(() => {
@@ -54,6 +75,7 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
 
   return (
     <aside
+      className={className}
       style={{
         background: "var(--bg-elev)",
         borderRight: "1px solid var(--border)",
@@ -82,11 +104,33 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
         />
       )}
 
-      {activeDeck === undefined && (
+      {loadError && (
+        <div style={{ fontSize: "0.85rem", marginBottom: "1rem" }}>
+          <div style={{ color: "var(--diff-remove-text)", marginBottom: "0.5rem" }}>
+            Couldn’t load your decks.
+          </div>
+          <button
+            type="button"
+            onClick={load}
+            style={{
+              background: "transparent",
+              border: "1px solid var(--border)",
+              color: "var(--text)",
+              borderRadius: "4px",
+              padding: "0.25rem 0.6rem",
+              fontSize: "0.8rem",
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {!loadError && activeDeck === undefined && (
         <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Loading…</div>
       )}
 
-      {activeDeck === null && (
+      {!loadError && activeDeck === null && (
         <>
           <div style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginBottom: "1rem" }}>
             No deck yet — create one to get started.
@@ -126,7 +170,7 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
               marginBottom: "0.5rem",
             }}
           >
-            Cards ({activeDeck.cards.length})
+            Cards ({activeDeck.cards.reduce((sum, e) => sum + e.qty, 0)})
           </div>
           <CardList cards={activeDeck.cards} />
         </>

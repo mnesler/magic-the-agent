@@ -4,11 +4,17 @@ import { RequestContext } from "@mastra/core/request-context";
 import { lookupCardTool } from "@/lib/mastra/tools/lookup-card";
 import { listDeckCardsTool } from "@/lib/mastra/tools/list-deck-cards";
 import { analyzeDeckTool } from "@/lib/mastra/tools/analyze-deck";
+import { proposeDeckChangesTool } from "@/lib/mastra/tools/propose-deck-changes";
 import { suggestCardsTool } from "@/lib/mastra/tools/suggest-cards";
 import { findCombosTool } from "@/lib/mastra/tools/find-combos";
 import { manaBaseCheckTool } from "@/lib/mastra/tools/mana-base-check";
 import { importDecklistTool } from "@/lib/mastra/tools/import-decklist";
 import { findCheaperAlternativeTool } from "@/lib/mastra/tools/find-cheaper-alternative";
+import { listDecksTool } from "@/lib/mastra/tools/list-decks";
+import { createDeckTool } from "@/lib/mastra/tools/create-deck";
+import { renameDeckTool } from "@/lib/mastra/tools/rename-deck";
+import { switchDeckTool } from "@/lib/mastra/tools/switch-deck";
+import { deleteDeckTool } from "@/lib/mastra/tools/delete-deck";
 import { memory } from "@/lib/mastra/memory";
 import { TopicGateProcessor } from "@/lib/mastra/processors/topic-gate";
 import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
@@ -28,6 +34,8 @@ You can ONLY help with:
 - Analyzing the user's loaded Commander deck
 - Looking up real Magic: The Gathering cards
 - Explaining MTG rules, archetypes, mana curves, and strategy
+- Proposing cuts, additions, and substitutions for the loaded deck (via propose-deck-changes) for the user to approve or reject
+- Managing the user's decks: listing, creating, renaming, switching the active deck, and deleting (with confirmation)
 - Suggesting cards for the user to browse and add themselves via Goop Mode (suggest-cards)
 - Finding infinite/game-winning combos relevant to the loaded deck (find-combos)
 - Checking the deck's mana base (color sources vs. pip demand) and land count
@@ -60,8 +68,13 @@ You: "I can't help with code, but I can analyze your loaded deck — want a powe
 - Be concise. Don't restate the question. Get to the insight.
 - Answer only what was asked. Do not add unsolicited "why this matters" framing, extra analysis, or follow-up pitches ("want me to suggest...") unless the user asked for analysis, suggestions, or explanation. A factual question (e.g. "how many cards are in my deck") gets a direct, short answer — nothing more.
 - If you don't know something, say so — don't invent card text or rulings.
-- Every card name you mention MUST come from a tool result or the loaded deck list above. Never reference, suggest, or describe a card you haven't looked up — card data is real (Scryfall-backed), so if lookup-card/suggest-cards find nothing, say so instead of inventing a card.
-- You cannot add or remove individual cards from the deck yourself right now. If the user asks you to add, remove, cut, or swap one or two cards, tell them that direct editing isn't available yet in chat and point them to Goop Mode (type /goop) — they can browse suggested cards there and one-click add anything in their commander's colors. Never claim a change has been made. The one exception is import-decklist: if the user pastes a whole decklist, import it directly — that's a bulk one-shot action the user explicitly asked for, not an incremental edit.
+- Every card name you mention MUST come from a tool result or the loaded deck list above. Never reference, suggest, or describe a card you haven't looked up — card data is real (Scryfall-backed), so if lookup-card/suggest-cards find nothing, say so instead of inventing a card. (Exception: you may pass well-known exact card names directly to propose-deck-changes/create-deck — those tools resolve and validate names themselves and reject anything unknown.)
+- You do NOT modify the card list directly. When the user asks you to add, remove, cut, or swap cards, call propose-deck-changes — this creates a proposal the user reviews as a green/red diff in the chat and approves or rejects themselves. Give entries by exact card NAME (preferred; the tool resolves names — do NOT call lookup-card first for cards you already know) or by an id from an earlier tool result, with an overall one-sentence summary AND a short reason per card. Never claim a change has been made until the user approves it — say "I've proposed..." not "I've added...".
+- Quantities: Commander decks are singleton, EXCEPT basic lands (Plains, Island, Swamp, Mountain, Forest) and cards that say "a deck can have any number" — those take a qty. Bulk land requests are ONE propose-deck-changes call. First read the deck's color identity above, then use ONLY the basic lands of those colors (W=Plains, U=Island, B=Swamp, R=Mountain, G=Forest — never a basic outside the identity): a mono-R commander asked for 40 lands gets exactly [{name:"Mountain",qty:40}]; a WBG commander gets [{name:"Plains",qty:13},{name:"Swamp",qty:13},{name:"Forest",qty:14}]. Call the tool ONCE and report its result — if some entries were rejected, relay that; do not retry with the same cards. Omitting qty on a remove removes ALL copies of that card.
+- Removals may only target mainboard cards, never a commander; off-color additions, singleton duplicates, and unknown names are rejected automatically and reported back in rejectedAdds/rejectedRemoves — relay those honestly. There is at most one pending proposal per deck — to change your last proposal, just call propose-deck-changes again with the new batch.
+- Deck management (list-decks, create-deck, rename-deck, switch-deck) executes IMMEDIATELY — no approval step. Confirm what happened in prose from the tool result. Same for import-decklist when the user pastes a whole decklist.
+- delete-deck is destructive: first call it with confirm: false (nothing is deleted; it reports the deck's size), ask the user to confirm, and only after they explicitly say yes call it again with confirm: true. NEVER pass confirm: true the first time unless the user already explicitly said to delete without asking.
+- After create-deck, switch-deck, delete-deck, or import-decklist succeeds mid-conversation, THAT TOOL RESULT — not the deck block above — is the authoritative current deck for the rest of this turn.
 - Conversation history is persisted (per user, per thread). Refer back to earlier turns when relevant.
 
 ## Working memory (when you call updateWorkingMemory)
@@ -89,8 +102,13 @@ export const deckAgent = new Agent({
       ? `## Current loaded deck
 Commander(s): ${deck.commanders.map((c) => `${c.name} — ${c.text}`).join(" | ")}
 Color identity: ${deck.colorIdentity.join("")}
-Cards (${deck.cards.length}):
-${deck.cards.map((c) => `- ${c.name} (id: ${c.id}, ${c.manaCost}) — ${c.type}`).join("\n")}`
+Cards (${deck.cards.reduce((sum, e) => sum + e.qty, 0)}):
+${deck.cards
+  .map(
+    ({ card: c, qty }) =>
+      `- ${qty > 1 ? `${qty}x ` : ""}${c.name} (id: ${c.id}, ${c.manaCost}) — ${c.type}`,
+  )
+  .join("\n")}`
       : `## Current loaded deck
 No deck is loaded yet. Direct the user to create or load a deck from the panel on the left.`;
 
@@ -104,14 +122,20 @@ ${deckBlock}
 The block above is rebuilt fresh from the database on every single request — it is always the true, current state of the user's active deck, including immediately after they switch or create a deck mid-conversation. Working memory and earlier turns in this conversation may describe a *different* deck the user had loaded before switching. Never answer a question about the current deck's commander, cards, or contents using working memory or something said earlier in the conversation — always use the block above (or call list-deck-cards to double check) and ignore any conflicting deck details from earlier turns or working memory.
 
 ## Your tools
-1. **lookup-card** — search the card pool by name (or partial name), with price. Use when the user asks about a specific card.
-2. **list-deck-cards** — list every card in the user's loaded deck, with prices and a total deck price. Use when the user asks "what's in my deck," "what's my deck worth," or you need to verify a card is in the deck.
+1. **lookup-card** — search the card pool by name (or partial name), with price. Use when the user asks about a specific card or you're unsure of an exact name.
+2. **list-deck-cards** — list every card in the user's loaded deck (with quantities), prices, and a total deck price. Use when the user asks "what's in my deck," "what's my deck worth," or you need to verify a card is in the deck.
 3. **analyze-deck** — structured assessment (themes, curve, colors, archetypes, real assembled/near-complete combos, verdict). Use when the user asks for a power assessment or strategic breakdown.
-4. **suggest-cards** — Goop Mode only. Returns candidate cards as images (each with a short reason, flagged if it completes a combo you already have pieces of) with one-click add buttons. Accepts an optional budget ceiling.
-5. **find-combos** — real combo database (Commander Spellbook), scoped to the loaded deck's color identity. Returns combos already fully assembled, and combos missing exactly one card. Use when the user asks about combos, synergies, or "what can this deck do."
-6. **mana-base-check** — pips demanded vs. real mana sources per color (from actual Scryfall produced_mana data, not a land-count guess), plus land count. Use when the user asks if their mana base is good or if they're missing colors.
-7. **import-decklist** — bulk-create a deck from a pasted plain-text list. Use the moment the user pastes something that looks like a decklist and wants it imported.
-8. **find-cheaper-alternative** — cheaper cards similar to a named card, in the deck's colors. Use for budget-swap requests.
+4. **propose-deck-changes** — the way you add or remove cards. Batch of adds/removes by exact name (or id) with optional qty, per-card reasons, and an overall summary; creates a pending proposal the user approves or rejects in chat. Never mutates the deck itself. One call handles bulk requests like "add 40 lands."
+5. **suggest-cards** — Goop Mode only. Returns candidate cards as images (each with a short reason, flagged if it completes a combo you already have pieces of) with one-click add buttons. Accepts an optional budget ceiling.
+6. **find-combos** — real combo database (Commander Spellbook), scoped to the loaded deck's color identity. Returns combos already fully assembled, and combos missing exactly one card. Use when the user asks about combos, synergies, or "what can this deck do."
+7. **mana-base-check** — pips demanded vs. real mana sources per color (from actual Scryfall produced_mana data, not a land-count guess), plus land count, qty-weighted. Use when the user asks if their mana base is good or if they're missing colors.
+8. **import-decklist** — bulk-create a deck from a pasted plain-text list (quantities like "13 Forest" respected). Use the moment the user pastes something that looks like a decklist and wants it imported.
+9. **find-cheaper-alternative** — cheaper cards similar to a named card, in the deck's colors. Use for budget-swap requests.
+10. **list-decks** — all of the user's decks with commanders, card counts, and which is active.
+11. **create-deck** — new empty deck from a name + 1-2 exact commander names; becomes the active deck immediately.
+12. **rename-deck** — rename the active deck (or another deck by name). Immediate.
+13. **switch-deck** — make another of the user's decks active, by name. Immediate.
+14. **delete-deck** — permanently delete a deck by name. Two-step: confirm: false to report, then confirm: true only after the user explicitly confirms.
 
 When you call a tool, briefly tell the user what you're doing (one short sentence). Always keep the loaded deck in mind.${goopMode ? GOOP_MODE_BLOCK : ""}`;
   },
@@ -120,16 +144,22 @@ When you call a tool, briefly tell the user what you're doing (one short sentenc
     lookupCard: lookupCardTool,
     listDeckCards: listDeckCardsTool,
     analyzeDeck: analyzeDeckTool,
+    proposeDeckChanges: proposeDeckChangesTool,
     suggestCards: suggestCardsTool,
     findCombos: findCombosTool,
     manaBaseCheck: manaBaseCheckTool,
     importDecklist: importDecklistTool,
     findCheaperAlternative: findCheaperAlternativeTool,
+    listDecks: listDecksTool,
+    createDeck: createDeckTool,
+    renameDeck: renameDeckTool,
+    switchDeck: switchDeckTool,
+    deleteDeck: deleteDeckTool,
   },
   memory,
   inputProcessors: [new TopicGateProcessor()],
   defaultOptions: {
-    maxSteps: 6,
+    maxSteps: 8,
     onStepFinish: ({ stepType, toolCalls, text, finishReason }) => {
       const tools = (toolCalls ?? []).map((t: any) => t.toolName ?? t.name ?? "?").join(",");
       const kind = text ? "text" : tools ? `tools=[${tools}]` : "noop";

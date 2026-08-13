@@ -2,72 +2,200 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { UIMessage } from "ai";
 import { CardNameSpan } from "@/components/card-name-span";
 import { GoopCardGrid, type GoopCardResult } from "@/components/goop-card-grid";
+import { DeckProposalCard, type DeckProposalOutput } from "@/components/deck-proposal-card";
 
 const THREAD_KEY_PREFIX = "mta:thread:";
 const GOOP_KEY_PREFIX = "mta:goop:";
 const GOOP_COMMAND = /^\/goop(\s+(on|off))?$/i;
+
+function generateThreadId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 function getOrCreateThreadId(userId: string): string {
   if (typeof window === "undefined") return "server";
   const key = `${THREAD_KEY_PREFIX}${userId}`;
   const existing = window.localStorage.getItem(key);
   if (existing) return existing;
-  const id =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const id = generateThreadId();
   window.localStorage.setItem(key, id);
   return id;
 }
 
+// Tool results that mean the deck list or the active deck just changed
+// server-side -- the sidebar and activeDeckId must refresh when one lands.
+// proposeDeckChanges is deliberately NOT here: a proposal doesn't change
+// the deck until the user approves it (DeckProposalCard fires the refresh
+// then). suggestCards is here because Goop quick-adds POST against the
+// active deck id, which must be fresh.
+const DECK_MUTATING_TOOL_PARTS = new Set([
+  "tool-importDecklist",
+  "tool-createDeck",
+  "tool-switchDeck",
+  "tool-deleteDeck",
+  "tool-renameDeck",
+  "tool-suggestCards",
+]);
+
+// Tool parts already present in replayed history must not re-trigger the
+// deck-state refresh watcher -- they describe mutations that happened in a
+// past session, not just now.
+function seedSeenToolKeys(messages: UIMessage[]): Set<string> {
+  const keys = new Set<string>();
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const part of (m.parts ?? []) as any[]) {
+      if (typeof part?.type === "string" && part.type.startsWith("tool-")) {
+        keys.add(part.toolCallId ?? `${m.id}-${part.type}`);
+      }
+    }
+  }
+  return keys;
+}
+
 export function Chat({
   userId,
+  activeDeckId,
   onDeckChange,
 }: {
   userId: string;
+  activeDeckId: string | null;
   onDeckChange?: () => void;
 }) {
-  const [threadId, setThreadId] = useState<string>("server");
-  const [goopMode, setGoopMode] = useState(false);
-  const [goopBanner, setGoopBanner] = useState<string | null>(null);
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
-  const seenToolKeys = useRef<Set<string>>(new Set());
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
 
   useEffect(() => {
     setThreadId(getOrCreateThreadId(userId));
-    const stored = window.localStorage.getItem(`${GOOP_KEY_PREFIX}${userId}`);
-    setGoopMode(stored === "1");
   }, [userId]);
 
-  useEffect(() => {
-    fetch("/api/decks/active")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => setActiveDeckId(data?.deck?.id ?? null))
-      .catch(() => {});
-  }, []);
+  // Thread switching without a page reload: persist the choice, drop the
+  // loaded history, and let the effect below refetch. ChatSession is keyed
+  // by threadId, so useChat state resets cleanly per thread.
+  const switchThread = useCallback(
+    (id: string) => {
+      window.localStorage.setItem(`${THREAD_KEY_PREFIX}${userId}`, id);
+      setInitialMessages(null);
+      setThreadId(id);
+    },
+    [userId],
+  );
+  const newThread = useCallback(() => switchThread(generateThreadId()), [switchThread]);
 
-  const { messages, sendMessage, status, error, stop } = useChat<UIMessage>({
+  // The agent's memory of this thread survives a page reload (Mastra
+  // Memory, keyed by the localStorage thread id) -- so the visible chat
+  // must too. Load the history before mounting useChat; a failure just
+  // starts the view empty rather than blocking chat.
+  useEffect(() => {
+    if (!threadId) return;
+    let cancelled = false;
+    fetch(`/api/chat/history?threadId=${encodeURIComponent(threadId)}`)
+      .then((r) => (r.ok ? r.json() : { messages: [] }))
+      .then((data) => {
+        if (!cancelled) setInitialMessages((data?.messages ?? []) as UIMessage[]);
+      })
+      .catch(() => {
+        if (!cancelled) setInitialMessages([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId]);
+
+  if (!threadId || initialMessages === null) {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          height: "100%",
+          color: "var(--text-muted)",
+          fontSize: "0.85rem",
+          background: "var(--bg)",
+        }}
+      >
+        Loading conversation…
+      </div>
+    );
+  }
+
+  return (
+    <ChatSession
+      key={threadId}
+      userId={userId}
+      threadId={threadId}
+      initialMessages={initialMessages}
+      activeDeckId={activeDeckId}
+      onDeckChange={onDeckChange}
+      onSwitchThread={switchThread}
+      onNewThread={newThread}
+    />
+  );
+}
+
+function ChatSession({
+  userId,
+  threadId,
+  initialMessages,
+  activeDeckId,
+  onDeckChange,
+  onSwitchThread,
+  onNewThread,
+}: {
+  userId: string;
+  threadId: string;
+  initialMessages: UIMessage[];
+  activeDeckId: string | null;
+  onDeckChange?: () => void;
+  onSwitchThread: (id: string) => void;
+  onNewThread: () => void;
+}) {
+  const [goopMode, setGoopMode] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.localStorage.getItem(`${GOOP_KEY_PREFIX}${userId}`) === "1",
+  );
+  const [goopBanner, setGoopBanner] = useState<string | null>(null);
+  const seenToolKeys = useRef<Set<string>>(seedSeenToolKeys(initialMessages));
+
+  const { messages, sendMessage, status, error, stop, regenerate } = useChat<UIMessage>({
     id: threadId,
+    messages: initialMessages,
     transport: new DefaultChatTransport({
       api: "/api/chat",
       body: { threadId },
     }),
   });
 
-  const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showSlowBanner, setShowSlowBanner] = useState(false);
   const isStreaming = status === "submitted" || status === "streaming";
   const isThinking = status === "submitted";
 
+  // Auto-follow the stream only while the user is already near the bottom
+  // -- otherwise every streamed token yanks the view back down, making it
+  // impossible to scroll up and read earlier messages mid-reply.
+  const stickToBottomRef = useRef(true);
+  const NEAR_BOTTOM_PX = 80;
+
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < NEAR_BOTTOM_PX;
+  };
+
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && stickToBottomRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages]);
@@ -80,8 +208,9 @@ export function Chat({
     setShowSlowBanner(false);
   }, [status]);
 
-  // Refresh the deck panel when a proposal is created, and keep the active
-  // deck id fresh for Goop Mode's quick-add buttons.
+  // Watch streaming tool results: when the agent mutates deck state
+  // server-side (import/create/switch/delete/rename), refresh the sidebar
+  // and the active deck id via the parent's refreshDeckState.
   useEffect(() => {
     for (const m of messages) {
       if (m.role !== "assistant") continue;
@@ -93,14 +222,8 @@ export function Chat({
         if (seenToolKeys.current.has(key)) continue;
         seenToolKeys.current.add(key);
 
-        if (type === "tool-proposeDeckChanges") {
+        if (DECK_MUTATING_TOOL_PARTS.has(type)) {
           onDeckChange?.();
-        }
-        if (type === "tool-suggestCards") {
-          fetch("/api/decks/active")
-            .then((r) => (r.ok ? r.json() : null))
-            .then((data) => setActiveDeckId(data?.deck?.id ?? null))
-            .catch(() => {});
         }
       }
     }
@@ -121,21 +244,13 @@ export function Chat({
     if (goopCommand) {
       const explicit = goopCommand[2]?.toLowerCase();
       setGoop(explicit === "off" ? false : explicit === "on" ? true : !goopMode);
-      setInput("");
       return;
     }
 
+    // Sending a message is an explicit user action -- always snap to it,
+    // even if the user had scrolled up to read earlier history.
+    stickToBottomRef.current = true;
     sendMessage({ text: trimmed }, { body: { goopMode } });
-    setInput("");
-  };
-
-  const newThread = () => {
-    const id =
-      typeof crypto !== "undefined" && "randomUUID" in crypto
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    window.localStorage.setItem(`${THREAD_KEY_PREFIX}${userId}`, id);
-    window.location.reload();
   };
 
   return (
@@ -160,8 +275,15 @@ export function Chat({
           fontFamily: "monospace",
         }}
       >
-        <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-          thread: {threadId.slice(0, 8)}…
+        <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0, flex: 1 }}>
+          <ThreadSwitcher
+            currentThreadId={threadId}
+            // Refetch the list when a reply finishes -- the current thread
+            // is only created server-side on its first message, and its
+            // title/updatedAt change as the conversation moves.
+            refreshTick={messages.length}
+            onSwitch={onSwitchThread}
+          />
           {goopMode && (
             <span
               style={{
@@ -178,7 +300,7 @@ export function Chat({
         </span>
         <button
           type="button"
-          onClick={newThread}
+          onClick={onNewThread}
           style={{
             background: "transparent",
             border: "1px solid var(--border)",
@@ -187,6 +309,7 @@ export function Chat({
             borderRadius: "4px",
             fontSize: "0.7rem",
             cursor: "pointer",
+            flexShrink: 0,
           }}
         >
           new thread
@@ -195,6 +318,7 @@ export function Chat({
 
       <div
         ref={scrollRef}
+        onScroll={handleScroll}
         style={{
           flex: 1,
           overflowY: "auto",
@@ -204,7 +328,7 @@ export function Chat({
           gap: "1rem",
         }}
       >
-        {messages.length === 0 && <EmptyState onSubmit={submit} />}
+        {messages.length === 0 && <EmptyState hasDeck={activeDeckId !== null} onSubmit={submit} />}
 
         {messages.map((m) => (
           <MessageBubble
@@ -217,6 +341,7 @@ export function Chat({
 
         {isThinking && (
           <div
+            role="status"
             style={{
               display: "flex",
               alignItems: "center",
@@ -244,6 +369,7 @@ export function Chat({
 
         {goopBanner && (
           <div
+            role="status"
             style={{
               background: "rgba(46, 160, 67, 0.1)",
               border: "1px solid rgba(46, 160, 67, 0.3)",
@@ -261,6 +387,7 @@ export function Chat({
 
         {showSlowBanner && (
           <div
+            role="status"
             style={{
               background: "rgba(184, 134, 11, 0.08)",
               border: "1px solid rgba(184, 134, 11, 0.3)",
@@ -272,7 +399,7 @@ export function Chat({
             }}
           >
             Still working — the model is taking longer than usual. You can
-            wait, hit Stop, or{" "}
+            keep waiting, or{" "}
             <button
               type="button"
               onClick={() => stop()}
@@ -286,7 +413,7 @@ export function Chat({
                 fontSize: "inherit",
               }}
             >
-              cancel
+              stop the response
             </button>
             .
           </div>
@@ -294,6 +421,7 @@ export function Chat({
 
         {error && (
           <div
+            role="alert"
             style={{
               background: "rgba(200, 50, 50, 0.1)",
               border: "1px solid rgba(200, 50, 50, 0.3)",
@@ -301,82 +429,219 @@ export function Chat({
               padding: "0.75rem",
               color: "#ff8888",
               fontSize: "0.85rem",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.75rem",
+              flexWrap: "wrap",
             }}
           >
-            Error: {error.message}
+            <span>Something went wrong: {error.message}</span>
+            <button
+              type="button"
+              onClick={() => regenerate()}
+              style={{
+                background: "transparent",
+                border: "1px solid rgba(200, 50, 50, 0.5)",
+                color: "#ff8888",
+                borderRadius: "4px",
+                padding: "0.25rem 0.6rem",
+                fontSize: "0.8rem",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              Retry
+            </button>
           </div>
         )}
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(input);
-        }}
-        style={{
-          borderTop: "1px solid var(--border)",
-          padding: "1rem",
-          display: "flex",
-          gap: "0.5rem",
-          background: "var(--bg-elev)",
-        }}
-      >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={goopMode ? "Goop Mode is on — describe cards to see… (/goop off to exit)" : "Ask about your deck... (/goop for image-only mode)"}
-          disabled={isStreaming}
-          style={{
-            flex: 1,
-            background: "var(--bg-elev-2)",
-            border: "1px solid var(--border)",
-            color: "var(--text)",
-            padding: "0.75rem 1rem",
-            borderRadius: "6px",
-            fontSize: "0.95rem",
-            fontFamily: "inherit",
-          }}
-        />
-        {isStreaming ? (
-          <button
-            type="button"
-            onClick={() => stop()}
-            style={{
-              background: "var(--bg-elev-2)",
-              color: "var(--text)",
-              border: "1px solid var(--border)",
-              padding: "0.75rem 1.5rem",
-              borderRadius: "6px",
-              fontWeight: 600,
-              fontSize: "0.95rem",
-            }}
-          >
-            Stop
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            style={{
-              background: "var(--accent)",
-              color: "white",
-              border: "none",
-              padding: "0.75rem 1.5rem",
-              borderRadius: "6px",
-              fontWeight: 600,
-              fontSize: "0.95rem",
-              opacity: !input.trim() ? 0.5 : 1,
-            }}
-          >
-            Send
-          </button>
-        )}
-      </form>
+      <ChatInputForm goopMode={goopMode} isStreaming={isStreaming} onSubmit={submit} onStop={() => stop()} />
     </div>
   );
 }
 
-function EmptyState({ onSubmit }: { onSubmit: (text: string) => void }) {
+// Dropdown over the user's past conversations (titled server-side from
+// each thread's first message). The thread being viewed may not exist
+// server-side yet -- threads are only created on their first message -- so
+// it gets a synthetic "New conversation" entry until then.
+function ThreadSwitcher({
+  currentThreadId,
+  refreshTick,
+  onSwitch,
+}: {
+  currentThreadId: string;
+  refreshTick: number;
+  onSwitch: (id: string) => void;
+}) {
+  const [threads, setThreads] = useState<{ id: string; title: string }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/chat/threads")
+      .then((r) => (r.ok ? r.json() : { threads: [] }))
+      .then((data) => {
+        if (!cancelled) setThreads(data?.threads ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshTick]);
+
+  const known = threads.some((t) => t.id === currentThreadId);
+
+  return (
+    <select
+      value={currentThreadId}
+      onChange={(e) => {
+        if (e.target.value !== currentThreadId) onSwitch(e.target.value);
+      }}
+      aria-label="Conversation"
+      style={{
+        maxWidth: 260,
+        minWidth: 0,
+        background: "var(--bg-elev-2)",
+        color: "var(--text)",
+        border: "1px solid var(--border)",
+        borderRadius: "4px",
+        padding: "0.2rem 0.35rem",
+        fontSize: "0.75rem",
+        fontFamily: "inherit",
+        textOverflow: "ellipsis",
+      }}
+    >
+      {!known && <option value={currentThreadId}>New conversation</option>}
+      {threads.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.title.length > 48 ? `${t.title.slice(0, 48)}…` : t.title}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// Isolated in its own component so keystrokes only re-render this small
+// form, not the entire message list above it -- previously `input` lived
+// in `Chat` itself, so every keystroke re-rendered every message bubble
+// (including re-parsing markdown for messages that hadn't changed).
+function ChatInputForm({
+  goopMode,
+  isStreaming,
+  onSubmit,
+  onStop,
+}: {
+  goopMode: boolean;
+  isStreaming: boolean;
+  onSubmit: (text: string) => void;
+  onStop: () => void;
+}) {
+  const [input, setInput] = useState("");
+
+  // Sending is blocked while a reply streams, but typing is not -- and the
+  // field is a textarea (Shift+Enter for newlines) so a pasted Moxfield/
+  // Archidekt decklist keeps its line breaks instead of being flattened by
+  // a single-line <input>, which would break import parsing entirely.
+  const trySubmit = () => {
+    if (isStreaming) return;
+    onSubmit(input);
+    setInput("");
+  };
+
+  const rows = Math.min(input.split("\n").length, 8);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        trySubmit();
+      }}
+      style={{
+        borderTop: "1px solid var(--border)",
+        padding: "1rem",
+        display: "flex",
+        gap: "0.5rem",
+        alignItems: "flex-end",
+        background: "var(--bg-elev)",
+      }}
+    >
+      <textarea
+        value={input}
+        rows={rows}
+        onChange={(e) => setInput(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            trySubmit();
+          }
+        }}
+        placeholder={goopMode ? "Goop Mode is on — describe cards to see… (/goop off to exit)" : "Ask about your deck, or paste a decklist to import... (Shift+Enter for a new line)"}
+        style={{
+          flex: 1,
+          background: "var(--bg-elev-2)",
+          border: "1px solid var(--border)",
+          color: "var(--text)",
+          padding: "0.75rem 1rem",
+          borderRadius: "6px",
+          fontSize: "0.95rem",
+          fontFamily: "inherit",
+          lineHeight: 1.5,
+          resize: "none",
+        }}
+      />
+      {isStreaming ? (
+        <button
+          type="button"
+          onClick={onStop}
+          style={{
+            background: "var(--bg-elev-2)",
+            color: "var(--text)",
+            border: "1px solid var(--border)",
+            padding: "0.75rem 1.5rem",
+            borderRadius: "6px",
+            fontWeight: 600,
+            fontSize: "0.95rem",
+          }}
+        >
+          Stop
+        </button>
+      ) : (
+        <button
+          type="submit"
+          disabled={!input.trim()}
+          style={{
+            background: "var(--accent)",
+            color: "white",
+            border: "none",
+            padding: "0.75rem 1.5rem",
+            borderRadius: "6px",
+            fontWeight: 600,
+            fontSize: "0.95rem",
+            opacity: !input.trim() ? 0.5 : 1,
+          }}
+        >
+          Send
+        </button>
+      )}
+    </form>
+  );
+}
+
+function EmptyState({ hasDeck, onSubmit }: { hasDeck: boolean; onSubmit: (text: string) => void }) {
+  // A deckless user can't get a power assessment or a cut suggestion --
+  // point them at creating/importing a deck instead of dead-end prompts.
+  const suggestions = hasDeck
+    ? [
+        "What's in my deck?",
+        "Give me a power assessment",
+        "What does Sol Ring do?",
+        "Suggest a cut for Cyclonic Rift",
+      ]
+    : [
+        "Create a new deck for me",
+        "What can you help me with?",
+        "What does Sol Ring do?",
+      ];
   return (
     <div
       style={{
@@ -414,12 +679,7 @@ function EmptyState({ onSubmit }: { onSubmit: (text: string) => void }) {
           justifyContent: "center",
         }}
       >
-        {[
-          "What's in my deck?",
-          "Give me a power assessment",
-          "What does Sol Ring do?",
-          "Suggest a cut for Cyclonic Rift",
-        ].map((s) => (
+        {suggestions.map((s) => (
           <button
             key={s}
             type="button"
@@ -468,7 +728,11 @@ function buildCardImageMap(toolParts: any[]): Map<string, string> {
   return map;
 }
 
-function MessageBubble({
+// Memoized so a streaming update to the newest message (a new `messages`
+// array from useChat on every token) doesn't force every earlier, already-
+// rendered bubble to re-run ReactMarkdown parsing -- only the bubble whose
+// `message` object actually changed re-renders.
+const MessageBubble = memo(function MessageBubble({
   message,
   activeDeckId,
   onCardAdded,
@@ -497,7 +761,17 @@ function MessageBubble({
       p.state === "output-available" &&
       p.output?.goopModeActive === true,
   ) as any;
-  const otherToolParts = toolParts.filter((p: any) => p !== goopPart);
+  // The LAST propose call wins: proposeChanges supersedes any earlier
+  // pending proposal for the deck, so if the model retried the tool within
+  // one turn, only the final proposal is still approvable -- rendering an
+  // earlier one would show an Approve button that 409s when clicked.
+  const proposalParts = toolParts.filter(
+    (p: any) => p.type === "tool-proposeDeckChanges" && p.state === "output-available",
+  );
+  const proposalPart = (proposalParts[proposalParts.length - 1] ?? null) as any;
+  const otherToolParts = toolParts.filter(
+    (p: any) => p !== goopPart && !proposalParts.includes(p),
+  );
 
   // Hover-preview images resolve from this message's own tool results
   // (lookup-card/suggest-cards/propose-deck-changes already carry
@@ -547,7 +821,9 @@ function MessageBubble({
       {goopPart && (
         <GoopCardGrid
           results={(goopPart.output?.results ?? []) as GoopCardResult[]}
-          deckId={activeDeckId}
+          // Pin quick-adds to the deck the suggestions were generated for --
+          // falling back to the active deck only for pre-deckId history.
+          deckId={(goopPart.output?.deckId as string | undefined) ?? activeDeckId}
           message={goopPart.output?.message as string | undefined}
           onAdded={onCardAdded}
         />
@@ -585,9 +861,17 @@ function MessageBubble({
           )}
         </div>
       )}
+
+      {proposalPart && (
+        <DeckProposalCard
+          output={proposalPart.output as DeckProposalOutput}
+          activeDeckId={activeDeckId}
+          onApproved={onCardAdded}
+        />
+      )}
     </div>
   );
-}
+});
 
 function ToolCallChip({ part }: { part: any }) {
   const toolName = part.type?.replace("tool-", "") ?? "tool";

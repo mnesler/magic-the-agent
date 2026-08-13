@@ -63,7 +63,7 @@ async function lastAgentReplyText(page) {
 }
 
 async function sendChat(page, text) {
-  await page.locator("form input").first().fill(text);
+  await page.locator("form textarea").first().fill(text);
   await page.getByRole("button", { name: "Send" }).click();
   await waitForResponseSettled(page);
 }

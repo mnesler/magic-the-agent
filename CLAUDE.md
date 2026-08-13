@@ -4,7 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Magic the Agent — an AI-powered MTG Commander (EDH) deck assistant. Phase 1 MVP focused on the agent experience with mock card data. Phase 2 will add real card data via Scryfall/Spellbook ingest and vector search.
+Magic the Agent — an AI-powered MTG Commander (EDH) deck assistant. Real Scryfall card
+data in Postgres (pgvector RAG search, Commander Spellbook combos). The agent has full
+control of the user's decks: card edits go through an in-chat approve/reject proposal
+flow; deck management (create/rename/switch/delete/list) executes immediately from chat.
 
 ## Commands
 
@@ -13,6 +16,8 @@ npm run dev          # Next.js dev server (Turbopack) → http://localhost:3000
 npm run build        # Production build
 npm run lint         # ESLint via Next.js
 npm run mastra:dev   # Mastra Studio (agent debugger) → http://localhost:4111
+npm run db:migrate   # Apply db/migrations/*.sql (idempotent, ordered)
+npm run db:ingest    # Scryfall bulk ingest into mta_cards
 bash scripts/setup.sh  # Interactive .env.local setup (Clerk + OpenRouter keys)
 ```
 
@@ -23,26 +28,47 @@ bash scripts/setup.sh  # Interactive .env.local setup (Clerk + OpenRouter keys)
 ### Request flow
 
 1. User sends message from `src/app/chat/chat.tsx` (client, `useChat` from `@ai-sdk/react`)
-2. POST → `src/app/api/chat/route.ts` — authenticates via Clerk, resolves/creates thread in Mastra Memory, calls `handleChatStream` with the `deckAgent`
-3. `src/lib/mastra/agents/deck-agent.ts` — the agent. Uses OpenRouter (`AGENT_MODEL` env var, default `ministral-8b`). Dynamic system prompt injects the user's deck context. Has three mock tools and a `TopicGateProcessor` input processor
-4. Response streams back as `UIMessageStreamResponse` (AI SDK protocol)
+2. POST → `src/app/api/chat/route.ts` — authenticates via Clerk, resolves/creates thread in Mastra Memory, pins `userId`/`goopMode`/`activeDeckId`/`threadId` on a `RequestContext`, calls `handleChatStream` with the `deckAgent`
+3. `src/lib/mastra/agents/deck-agent.ts` — the agent. Uses OpenRouter (`AGENT_MODEL` env var). Dynamic system prompt injects the user's deck (with card quantities). 14 tools + a `TopicGateProcessor` input processor
+4. Response streams back as `UIMessageStreamResponse` (AI SDK protocol). `chat.tsx` watches tool-result parts: deck-mutating tools (import/create/switch/delete/rename) trigger a sidebar + active-deck-id refresh via `chat-layout.tsx`'s `refreshDeckState`
 
 ### Key modules
 
-- **`src/lib/mastra/index.ts`** — Mastra instance, registers agents + storage
+- **`src/lib/decks/deck-service.ts`** — ALL deck mutations (create/rename/delete/activate/propose/approve/reject/quick-add/import). Every mutation checks ownership. Proposals are JSONB `{cardId, qty, reason}` batches; one pending per deck (new ones supersede)
+- **`src/lib/cards/card-repo.ts`** — card lookups (exact + DFC front-face fallback + conservative `resolveCardByName`), pgvector RAG search, `isCommanderEligible` / `canHaveAnyNumber` (eligibility logic MUST stay in sync with `scripts/ingest-cards.ts` and migration 0005)
+- **`src/lib/mastra/deck-context.ts`** — per-request active-deck pin; tools that change the active deck (create/switch/delete/import) must call `pinActiveDeck` so later steps in the same turn see the new deck
 - **`src/lib/mastra/memory.ts`** — Mastra Memory config (thread persistence, working memory scoped per resource/user, last 20 messages)
-- **`src/lib/mastra/storage.ts`** — `PostgresStore` from `@mastra/pg`, built from the required `DATABASE_URL`. Points at the `maxtory-db` Cloud SQL instance (database `mtg`, shared with the legacy backend); connects directly over SSL locally, over the Cloud SQL Unix socket on Cloud Run
 - **`src/lib/mastra/processors/topic-gate.ts`** — input processor that regex-classifies off-topic messages and rewrites them into refusal instructions before they reach the LLM
-- **`src/lib/mock-deck.ts`** — hardcoded card pool and sample Atraxa deck (Phase 1 placeholder)
-- **`src/proxy.ts`** — Clerk middleware (Next.js 16 "proxy" convention). All routes require auth except `/sign-in`, `/sign-up`, `/api/webhooks`
+- **`src/proxy.ts`** — Clerk middleware (Next.js 16 "proxy" convention). All routes require auth except `/sign-in`, `/sign-up`, `/api/health`
 
-### Agent tools (all mock, `src/lib/mastra/tools/`)
+### Card quantities
 
-`lookup-card`, `list-deck-cards`, `analyze-deck` — operate on the in-memory mock deck data.
+Commander is singleton EXCEPT basic lands and "a deck can have any number" cards
+(`canHaveAnyNumber`). `mta_deck_cards` keeps `UNIQUE(deck_id, card_id)` with a `qty`
+column — multiple copies are a qty bump on one row, never extra rows (this keeps every
+`ON CONFLICT` upsert, React key, and dedup path working). Adds increment via
+`ON CONFLICT ... DO UPDATE SET qty = qty + EXCLUDED.qty`; removes delete-first when
+`qty <= n` (decrementing to 0 would trip the `CHECK (qty >= 1)`). `DeckDetail.cards`
+is `DeckCardEntry[]` (`{card, qty}`) — analysis tools expand by qty for curve/pip math.
+
+### Agent tools (`src/lib/mastra/tools/`)
+
+`lookup-card`, `list-deck-cards`, `analyze-deck`, `propose-deck-changes` (name- or
+id-based entries with qty; resolves names server-side — bulk asks like "add 40 lands"
+are ONE call), `suggest-cards` (Goop Mode only), `find-combos`, `mana-base-check`,
+`import-decklist`, `find-cheaper-alternative`, `list-decks`, `create-deck`,
+`rename-deck`, `switch-deck`, `delete-deck` (two-step `confirm` gate — dry-run first,
+`confirm: true` only after explicit user confirmation).
 
 ### Thread management
 
-Thread IDs are generated client-side (`crypto.randomUUID`), stored in localStorage keyed by `mta:thread:{userId}`. The API route creates threads in Mastra Memory on first use and enforces `resourceId === userId` ownership.
+Thread IDs are generated client-side (`crypto.randomUUID`), stored in localStorage keyed by `mta:thread:{userId}`. The API route creates threads in Mastra Memory on first use and enforces `resourceId === userId` ownership. The thread id is pinned on the request context so proposals record which thread created them.
+
+### Migrations
+
+`db/migrations/*.sql`, applied in order by `npm run db:migrate`. Never edit an applied
+migration — add a new one. (Historical note: 0001's comment about "Phase 1 mock data"
+describes a deleted era; card data is real Scryfall rows in `mta_cards`.)
 
 ## Path alias
 
@@ -58,3 +84,5 @@ Optional: `AGENT_MODEL` (OpenRouter model ID)
 - No CSS framework — inline styles with CSS custom properties (`--bg`, `--border`, `--accent`, etc.) defined in `globals.css`
 - Agent is strictly scoped to MTG Commander topics (enforced by both the system prompt and the `TopicGateProcessor`)
 - The chat route includes a `withRetry` wrapper for transient LLM errors (429, 5xx) with exponential backoff
+- Deck loads are lenient about unresolvable `card_id` rows (warn + drop) so one bad row never 500s chat
+- e2e verification lives in `.claude/skills/e2e-verify/` (Clerk ticket auth + Playwright); pass/fail tests follow the `checks[]` + `results.json` + exit-code shape of `deck-switch-no-bleed.test.mjs`

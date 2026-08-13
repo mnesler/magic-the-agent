@@ -57,20 +57,29 @@ function GoopCard({
   onAdded?: () => void;
 }) {
   const [state, setState] = useState<"idle" | "adding" | "added" | "error">("idle");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleAdd = async () => {
     if (!deckId || state === "adding" || state === "added") return;
     setState("adding");
+    setErrorMsg(null);
     try {
       const res = await fetch(`/api/decks/${deckId}/cards/quick-add`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cardId: card.cardId }),
       });
-      if (!res.ok) throw new Error(await res.text());
+      if (!res.ok) {
+        // Server errors carry a human-readable reason (off-color, singleton
+        // duplicate, deck deleted) -- show it instead of a bare "Failed".
+        setErrorMsg((await res.text()).slice(0, 120) || "Failed — try again");
+        setState("error");
+        return;
+      }
       setState("added");
       onAdded?.();
     } catch {
+      setErrorMsg("Network error — try again");
       setState("error");
     }
   };
@@ -146,7 +155,7 @@ function GoopCard({
             textAlign: "center",
           }}
         >
-          Failed — try again
+          {errorMsg ?? "Failed — try again"}
         </div>
       )}
     </div>

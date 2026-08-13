@@ -4,7 +4,7 @@
 
 export interface ParsedDecklist {
   commanderNames: string[];
-  cardNames: string[];
+  cards: { name: string; qty: number }[];
 }
 
 type Section = "commander" | "main" | "skip";
@@ -23,7 +23,8 @@ const SECTION_HEADERS: Record<string, Section> = {
 
 export function parseDecklistText(text: string): ParsedDecklist {
   const commanderNames: string[] = [];
-  const cardNames: string[] = [];
+  // name (lowercased) -> { name as first seen, summed qty }
+  const cardQty = new Map<string, { name: string; qty: number }>();
   let section: Section = "main";
 
   for (const rawLine of text.split(/\r?\n/)) {
@@ -41,9 +42,10 @@ export function parseDecklistText(text: string): ParsedDecklist {
     }
     if (section === "skip") continue;
 
-    // Strip a leading quantity ("1", "1x", "1 x") and any trailing
-    // set-code/collector-number annotation, e.g. "1 Sol Ring (C21) 263".
+    // Capture a leading quantity ("1", "1x", "1 x") and strip any trailing
+    // set-code/collector-number annotation, e.g. "13 Forest (C21) 263".
     const qtyMatch = line.match(/^(\d+)\s*x?\s+(.+)$/i);
+    const qty = qtyMatch ? Math.max(1, parseInt(qtyMatch[1], 10)) : 1;
     let name = (qtyMatch ? qtyMatch[2] : line).trim();
     name = name.replace(/\s*\([A-Za-z0-9]{2,6}\)\s*\S*$/, "").trim();
     if (!name) continue;
@@ -51,12 +53,15 @@ export function parseDecklistText(text: string): ParsedDecklist {
     if (section === "commander") {
       commanderNames.push(name);
     } else {
-      cardNames.push(name);
+      const key = name.toLowerCase();
+      const existing = cardQty.get(key);
+      if (existing) existing.qty += qty;
+      else cardQty.set(key, { name, qty });
     }
   }
 
   return {
     commanderNames,
-    cardNames: Array.from(new Set(cardNames)),
+    cards: Array.from(cardQty.values()),
   };
 }

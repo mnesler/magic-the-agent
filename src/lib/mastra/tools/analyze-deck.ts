@@ -76,7 +76,12 @@ export const analyzeDeckTool = createTool({
       };
     }
 
-    const allCards: MTGCard[] = [...deck.commanders, ...deck.cards];
+    // Expand qty so the curve, average CMC, and color counts weight
+    // 13 Forests as 13 cards, not 1.
+    const allCards: MTGCard[] = [
+      ...deck.commanders,
+      ...deck.cards.flatMap((e) => Array(e.qty).fill(e.card) as MTGCard[]),
+    ];
 
     const curve: Record<string, number> = {};
     let cmcSum = 0;
@@ -103,7 +108,7 @@ export const analyzeDeckTool = createTool({
     }
     if (archetypes.length === 0) archetypes.push("Midrange");
 
-    const ownedIds = allCards.map((c) => c.id);
+    const ownedIds = Array.from(new Set(allCards.map((c) => c.id)));
     const { assembled, nearComplete } = await findCombosForDeck(ownedIds, deck.colorIdentity, {
       assembledLimit: 10,
       nearCompleteLimit: 5,

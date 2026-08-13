@@ -2,64 +2,72 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { proposeChanges } from "@/lib/decks/deck-service";
-import { getRequestDeck, getUserId, type ChatRequestContext } from "@/lib/mastra/deck-context";
+import { getCardsByIds, resolveCardByName } from "@/lib/cards/card-repo";
+import {
+  getRequestDeck,
+  getThreadId,
+  getUserId,
+  type ChatRequestContext,
+} from "@/lib/mastra/deck-context";
+
+const changeEntry = z.object({
+  name: z
+    .string()
+    .optional()
+    .describe("Exact card name (preferred). The tool resolves names itself -- no lookup-card needed first."),
+  cardId: z
+    .string()
+    .optional()
+    .describe("Card id from an earlier tool result. Only needed when you don't have the exact name."),
+  qty: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "Copies. Adds default to 1; only basic lands and 'any number' cards may exceed 1. For removes, omit to remove ALL copies.",
+    ),
+  reason: z.string().optional().describe("One short clause on why this card"),
+});
+
+const entryOut = z.object({
+  cardId: z.string(),
+  name: z.string(),
+  qty: z.number(),
+  manaCost: z.string(),
+  type: z.string(),
+  imageUrl: z.string(),
+  reason: z.string().optional(),
+});
+
+const rejectedOut = z.array(z.object({ cardId: z.string(), reason: z.string() }));
 
 export const proposeDeckChangesTool = createTool({
   id: "propose-deck-changes",
   description:
-    "Propose a batch of card additions and/or removals to the user's active deck for approval. Every added card must already have been looked up via lookup-card or suggest-cards. Give each add and remove a short one-clause reason (e.g. 'more ramp for big spells', 'weakest card in the curve') so the user can see why each specific card was suggested, not just an overall summary. Removals may only target mainboard cards, never a commander. Additions outside the commander's color identity or already in the deck are rejected automatically -- check colors first. The user must approve or reject the whole batch in the deck panel before anything changes.",
+    "Propose a batch of card additions and/or removals to the user's active deck for approval. Give each entry an exact card NAME (preferred -- the tool resolves names itself, do NOT call lookup-card first for cards you already know) or a card id from an earlier tool result. Use qty for multiple copies: only basic lands (Plains/Island/Swamp/Mountain/Forest) and 'a deck can have any number' cards may have qty > 1 -- everything else is singleton in Commander. Bulk requests like 'add 40 lands' are one single call, e.g. adds: [{name:'Forest',qty:13},{name:'Plains',qty:13},{name:'Swamp',qty:14}]. Omitting qty on a remove removes ALL copies. Give each add and remove a short one-clause reason so the user sees why each card was suggested. Removals may only target mainboard cards, never a commander. Off-color additions and unresolvable names are rejected automatically and reported back in rejectedAdds/rejectedRemoves -- relay those to the user. If NOTHING could be proposed, the response has no proposalId and a `message` explaining why -- relay it, don't claim you proposed anything. The user must approve or reject the whole batch in chat before anything changes.",
   inputSchema: z.object({
-    adds: z
-      .array(
-        z.object({
-          cardId: z.string(),
-          reason: z.string().optional().describe("One short clause on why this card"),
-        }),
-      )
-      .default([])
-      .describe("Card ids (from lookup-card/suggest-cards results) to add, each with a brief reason"),
-    removes: z
-      .array(
-        z.object({
-          cardId: z.string(),
-          reason: z.string().optional().describe("One short clause on why this card"),
-        }),
-      )
-      .default([])
-      .describe("Card ids currently in the mainboard to remove, each with a brief reason"),
+    adds: z.array(changeEntry).default([]).describe("Cards to add"),
+    removes: z.array(changeEntry).default([]).describe("Cards to remove from the mainboard"),
     summary: z
       .string()
       .describe("One short sentence explaining the overall rationale, shown to the user above the diff"),
   }),
   outputSchema: z.object({
     hasDeck: z.boolean(),
+    // Which deck this proposal targets -- the client must approve/reject
+    // against THIS deck, not whichever deck is active when the user clicks.
+    deckId: z.string().optional(),
+    deckName: z.string().optional(),
     proposalId: z.string().optional(),
     summary: z.string().optional(),
-    adds: z
-      .array(
-        z.object({
-          cardId: z.string(),
-          name: z.string(),
-          manaCost: z.string(),
-          type: z.string(),
-          imageUrl: z.string(),
-          reason: z.string().optional(),
-        }),
-      )
-      .optional(),
-    removes: z
-      .array(
-        z.object({
-          cardId: z.string(),
-          name: z.string(),
-          manaCost: z.string(),
-          type: z.string(),
-          imageUrl: z.string(),
-          reason: z.string().optional(),
-        }),
-      )
-      .optional(),
-    rejectedAdds: z.array(z.object({ cardId: z.string(), reason: z.string() })).optional(),
+    message: z
+      .string()
+      .optional()
+      .describe("Set when nothing could be proposed -- explain this to the user instead of claiming a proposal was made"),
+    adds: z.array(entryOut).optional(),
+    removes: z.array(entryOut).optional(),
+    rejectedAdds: rejectedOut.optional(),
+    rejectedRemoves: rejectedOut.optional(),
   }),
   execute: async ({ adds, removes, summary }, { requestContext }) => {
     const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
@@ -69,23 +77,101 @@ export const proposeDeckChangesTool = createTool({
       return { hasDeck: false };
     }
 
-    const { proposal, rejectedAdds } = await proposeChanges({
+    // Resolve name-based entries to card ids. Removes resolve against the
+    // deck's own card list first (exact, cheap, immune to DFC quirks);
+    // adds go through the conservative repo resolver. Unresolvable names
+    // are reported as rejections rather than silently dropped.
+    const deckByName = new Map(
+      deck.cards.map((e) => [e.card.name.toLowerCase(), e.card.id]),
+    );
+    const unresolvedAdds: { cardId: string; reason: string }[] = [];
+    const unresolvedRemoves: { cardId: string; reason: string }[] = [];
+
+    const resolveEntries = async (
+      entries: { name?: string; cardId?: string; qty?: number; reason?: string }[],
+      kind: "add" | "remove",
+    ) => {
+      const resolved: { cardId: string; qty?: number; reason?: string }[] = [];
+      for (const entry of entries ?? []) {
+        if (entry.cardId) {
+          resolved.push({ cardId: entry.cardId, qty: entry.qty, reason: entry.reason });
+          continue;
+        }
+        if (!entry.name) continue; // neither name nor id -- nothing to do
+        const fromDeck = kind === "remove" ? deckByName.get(entry.name.toLowerCase()) : undefined;
+        const card = fromDeck ? { id: fromDeck } : await resolveCardByName(entry.name);
+        if (!card) {
+          (kind === "add" ? unresolvedAdds : unresolvedRemoves).push({
+            cardId: entry.name,
+            reason: `card not found: ${entry.name}`,
+          });
+          continue;
+        }
+        resolved.push({ cardId: card.id, qty: entry.qty, reason: entry.reason });
+      }
+      return resolved;
+    };
+
+    const [resolvedAdds, resolvedRemoves] = await Promise.all([
+      resolveEntries(adds ?? [], "add"),
+      resolveEntries(removes ?? [], "remove"),
+    ]);
+
+    const { proposal, rejectedAdds, rejectedRemoves } = await proposeChanges({
       deckId: deck.id,
       userId,
-      adds: adds ?? [],
-      removes: removes ?? [],
+      threadId: getThreadId(ctx) ?? undefined,
+      adds: resolvedAdds,
+      removes: resolvedRemoves,
       summary,
     });
 
-    // proposal.adds/removes already carry name/manaCost/type/imageUrl --
+    // Service-level rejections carry raw card ids -- swap in names so the
+    // agent (and the Skipped line in the diff card) shows "Plains" instead
+    // of a UUID.
+    const rejectedIdSet = [...rejectedAdds, ...rejectedRemoves].map((r) => r.cardId);
+    const rejectedNameMap = await getCardsByIds(rejectedIdSet);
+    const named = (r: { cardId: string; reason: string }) => ({
+      cardId: rejectedNameMap.get(r.cardId)?.name ?? r.cardId,
+      reason: r.reason,
+    });
+    const allRejectedAdds = [...unresolvedAdds, ...rejectedAdds.map(named)];
+    const allRejectedRemoves = [...unresolvedRemoves, ...rejectedRemoves.map(named)];
+
+    if (!proposal) {
+      // Every requested add/remove was rejected (bad name/id, off-color,
+      // singleton dupe, or not in the deck) -- nothing was created. No
+      // proposalId means the client renders no diff card at all; the model
+      // must explain why instead of claiming a proposal exists.
+      const details = [
+        ...allRejectedAdds.map((r) => `${r.cardId} (${r.reason})`),
+        ...allRejectedRemoves.map((r) => `${r.cardId} (${r.reason})`),
+      ];
+      return {
+        hasDeck: true,
+        deckId: deck.id,
+        deckName: deck.name,
+        message:
+          details.length > 0
+            ? `Nothing could be proposed -- every card was rejected: ${details.join(", ")}`
+            : "Nothing could be proposed -- no valid adds or removes were given.",
+        rejectedAdds: allRejectedAdds,
+        rejectedRemoves: allRejectedRemoves,
+      };
+    }
+
+    // proposal.adds/removes already carry name/qty/manaCost/type/imageUrl --
     // deck-service hydrates every proposal it returns, so no lookup here.
     return {
       hasDeck: true,
+      deckId: deck.id,
+      deckName: deck.name,
       proposalId: proposal.id,
       summary: proposal.summary ?? "",
       adds: proposal.adds,
       removes: proposal.removes,
-      rejectedAdds,
+      rejectedAdds: allRejectedAdds,
+      rejectedRemoves: allRejectedRemoves,
     };
   },
 });

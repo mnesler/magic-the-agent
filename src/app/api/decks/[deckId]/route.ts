@@ -32,11 +32,7 @@ export async function PATCH(req: Request, { params }: Params) {
   }
 
   try {
-    const existing = await getDeckDetail(deckId);
-    if (existing.ownerUserId !== userId) {
-      return new Response("Forbidden", { status: 403 });
-    }
-    const deck = await renameDeck(deckId, name.trim());
+    const deck = await renameDeck(userId, deckId, name.trim());
     return Response.json({ deck });
   } catch (err) {
     return errorResponse(err);

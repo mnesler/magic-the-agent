@@ -144,7 +144,11 @@ export function toCardRow(card: ScryfallCard): CardRow | null {
     oracle_text: oracleText,
     rarity: normalizeRarity(card.rarity),
     image_url: imageUrl,
-    is_commander_eligible: /^Legendary (Creature|Planeswalker)/.test(typeLine),
+    // MUST stay semantically identical to isCommanderEligible() in
+    // src/lib/cards/card-repo.ts and db/migrations/0005.
+    is_commander_eligible:
+      (/^Legendary\b/.test(typeLine) && typeLine.includes("Creature")) ||
+      /can be your commander/i.test(oracleText),
     produced_mana: card.produced_mana ?? [],
     price_usd: priceUsd,
   };

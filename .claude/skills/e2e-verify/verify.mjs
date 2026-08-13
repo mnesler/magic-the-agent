@@ -98,7 +98,7 @@ async function main() {
 
     for (const prompt of PROMPTS) {
       log("Sending:", prompt.text);
-      await page.locator("form input").first().fill(prompt.text);
+      await page.locator("form textarea").first().fill(prompt.text);
       await page.getByRole("button", { name: "Send" }).click();
       await waitForResponseSettled(page);
       const check = await checkForErrors(page, consoleErrors);

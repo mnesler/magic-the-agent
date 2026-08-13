@@ -12,6 +12,7 @@ export const listDeckCardsTool = createTool({
     hasDeck: z.boolean(),
     commanders: z.array(
       z.object({
+        id: z.string(),
         name: z.string(),
         manaCost: z.string(),
         text: z.string(),
@@ -23,6 +24,7 @@ export const listDeckCardsTool = createTool({
       z.object({
         id: z.string(),
         name: z.string(),
+        qty: z.number(),
         manaCost: z.string(),
         type: z.string(),
         imageUrl: z.string(),
@@ -38,29 +40,36 @@ export const listDeckCardsTool = createTool({
       return { hasDeck: false, commanders: [], cards: [], cardCount: 0, totalPriceUsd: null };
     }
 
-    const allCards = [...deck.commanders, ...deck.cards];
-    const knownPrices = allCards.map((c) => c.priceUsd).filter((p): p is number => p != null);
+    // Price total is qty-weighted; cards with unknown prices contribute 0.
+    const priced = [
+      ...deck.commanders.map((c) => ({ price: c.priceUsd, qty: 1 })),
+      ...deck.cards.map((e) => ({ price: e.card.priceUsd, qty: e.qty })),
+    ].filter((p): p is { price: number; qty: number } => p.price != null);
     const totalPriceUsd =
-      knownPrices.length > 0 ? Math.round(knownPrices.reduce((a, b) => a + b, 0) * 100) / 100 : null;
+      priced.length > 0
+        ? Math.round(priced.reduce((a, p) => a + p.price * p.qty, 0) * 100) / 100
+        : null;
 
     return {
       hasDeck: true,
       commanders: deck.commanders.map((c) => ({
+        id: c.id,
         name: c.name,
         manaCost: c.manaCost,
         text: c.text,
         imageUrl: c.imageUrl,
         priceUsd: c.priceUsd,
       })),
-      cards: deck.cards.map((c) => ({
+      cards: deck.cards.map(({ card: c, qty }) => ({
         id: c.id,
         name: c.name,
+        qty,
         manaCost: c.manaCost,
         type: c.type,
         imageUrl: c.imageUrl,
         priceUsd: c.priceUsd,
       })),
-      cardCount: deck.cards.length,
+      cardCount: deck.cards.reduce((sum, e) => sum + e.qty, 0),
       totalPriceUsd,
     };
   },

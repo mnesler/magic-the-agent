@@ -35,7 +35,10 @@ export const findCombosTool = createTool({
       return { hasDeck: false, assembled: [], nearComplete: [] };
     }
 
-    const ownedCardIds = [...deck.commanders, ...deck.cards].map((c) => c.id);
+    const ownedCardIds = [
+      ...deck.commanders.map((c) => c.id),
+      ...deck.cards.map((e) => e.card.id),
+    ];
     const { assembled, nearComplete } = await findCombosForDeck(
       ownedCardIds,
       deck.colorIdentity,

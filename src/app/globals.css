@@ -106,6 +106,62 @@ button {
   background: var(--accent-bright);
 }
 
+/* App shell: deck panel + chat. Below 768px the panel becomes an
+   off-canvas drawer toggled from the chat header -- a hard 300px column
+   left the chat ~75px wide on phones. */
+.app-shell {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+}
+
+.deck-panel-toggle {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .deck-panel {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(320px, 85vw);
+    z-index: 40;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 4px 0 16px rgba(0, 0, 0, 0.5);
+  }
+
+  .deck-panel.open {
+    transform: translateX(0);
+  }
+
+  .deck-panel-toggle {
+    display: inline-block;
+  }
+
+  .deck-panel-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 39;
+    border: none;
+    padding: 0;
+  }
+}
+
+/* Keyboard-visible focus for the app's borderless inline-styled buttons. */
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
 @keyframes mtaPulse {
   0%, 100% { opacity: 0.3; transform: scale(0.85); }
   50%      { opacity: 1;   transform: scale(1.1); }
@@ -148,4 +204,107 @@ button {
 .card-hover:focus-within img {
   opacity: 1;
   visibility: visible;
+}
+
+/* Deck-change feedback -- a card entering/leaving the deck panel list gets
+   a brief colored flash (reusing the diff add/remove tokens) plus a slide,
+   so an agent-approved or quick-added change is unmistakable even though
+   the list itself is fully replaced on every refetch (no persistent DOM
+   identity to rely on beyond the card id keying these classes). */
+@keyframes mtaRowEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+    background: var(--diff-add-bg);
+    box-shadow: 0 0 0 1px var(--diff-add-border);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    background: var(--diff-add-bg);
+    box-shadow: 0 0 0 1px var(--diff-add-border);
+  }
+  100% {
+    background: var(--bg-elev-2);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes mtaRowLeave {
+  0% {
+    opacity: 1;
+    max-height: 60px;
+    background: var(--diff-remove-bg);
+    box-shadow: 0 0 0 1px var(--diff-remove-border);
+  }
+  35% {
+    opacity: 1;
+    max-height: 60px;
+    background: var(--diff-remove-bg);
+    box-shadow: 0 0 0 1px var(--diff-remove-border);
+  }
+  100% {
+    opacity: 0;
+    max-height: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.card-row-enter {
+  animation: mtaRowEnter 0.7s ease-out both;
+}
+
+.card-row-leave {
+  animation: mtaRowLeave 0.5s ease-in both;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Proposal diff card in chat -- slides in when the agent proposes changes,
+   flashes once when the user resolves it. */
+@keyframes mtaCardIn {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes mtaResolveFlash {
+  0% { background: var(--bg-elev-2); }
+  30% { background: var(--diff-add-bg); }
+  100% { background: var(--bg-elev-2); }
+}
+
+@keyframes mtaResolveFlashReject {
+  0% { background: var(--bg-elev-2); }
+  30% { background: var(--diff-remove-bg); }
+  100% { background: var(--bg-elev-2); }
+}
+
+.proposal-card-in {
+  animation: mtaCardIn 0.35s ease-out both;
+}
+
+.proposal-card-approved {
+  animation: mtaResolveFlash 0.9s ease-out;
+}
+
+.proposal-card-rejected {
+  animation: mtaResolveFlashReject 0.9s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-row-enter,
+  .card-row-leave,
+  .proposal-card-in,
+  .proposal-card-approved,
+  .proposal-card-rejected,
+  .commander-card {
+    animation: none !important;
+  }
+
+  .deck-panel {
+    transition: none !important;
+  }
 }
