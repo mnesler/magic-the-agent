@@ -1,7 +1,8 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
-import { getActiveDeck, proposeChanges } from "@/lib/decks/deck-service";
+import { proposeChanges } from "@/lib/decks/deck-service";
+import { getRequestDeck, getUserId, type ChatRequestContext } from "@/lib/mastra/deck-context";
 
 export const proposeDeckChangesTool = createTool({
   id: "propose-deck-changes",
@@ -61,11 +62,9 @@ export const proposeDeckChangesTool = createTool({
     rejectedAdds: z.array(z.object({ cardId: z.string(), reason: z.string() })).optional(),
   }),
   execute: async ({ adds, removes, summary }, { requestContext }) => {
-    const userId =
-      (requestContext as RequestContext<{ userId: string }> | undefined)?.get(
-        "userId",
-      ) ?? "anonymous";
-    const deck = await getActiveDeck(userId);
+    const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
+    const userId = getUserId(ctx);
+    const deck = await getRequestDeck(ctx);
     if (!deck) {
       return { hasDeck: false };
     }

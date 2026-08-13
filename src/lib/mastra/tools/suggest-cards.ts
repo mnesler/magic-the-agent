@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
-import { getActiveDeck } from "@/lib/decks/deck-service";
+import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { searchCardsByText } from "@/lib/cards/card-repo";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
 
@@ -44,8 +44,7 @@ export const suggestCardsTool = createTool({
       .describe("Round-trip breakdown for the semantic search this call made: OpenRouter embedding call, pgvector query, Postgres hydration"),
   }),
   execute: async ({ query, maxPriceUsd }, { requestContext }) => {
-    const ctx = requestContext as RequestContext<{ userId: string; goopMode: boolean }> | undefined;
-    const userId = ctx?.get("userId") ?? "anonymous";
+    const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
 
     // The tool description asks the model to only call this in Goop Mode,
     // but that's advisory -- nothing stops it from calling this anyway
@@ -64,7 +63,7 @@ export const suggestCardsTool = createTool({
       };
     }
 
-    const deck = await getActiveDeck(userId);
+    const deck = await getRequestDeck(ctx);
     if (!deck) {
       return { hasDeck: false, goopModeActive: true, query, results: [] };
     }

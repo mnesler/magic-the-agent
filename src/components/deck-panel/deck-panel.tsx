@@ -25,8 +25,19 @@ export function DeckPanel({ refreshKey }: { refreshKey: number }) {
       fetch("/api/decks/active"),
     ]);
     if (!decksRes.ok || !activeRes.ok) return;
-    const { decks: deckList } = await decksRes.json();
+    let { decks: deckList } = await decksRes.json();
     const { deck } = await activeRes.json();
+    // First-ever load for a user races these two requests: /api/decks/active
+    // auto-seeds a deck row if none exists yet, but the parallel /api/decks
+    // list query can complete before that seed transaction commits and see
+    // nothing. If we got a deck back but an empty list, that seed just
+    // landed -- refetch once now that it's there.
+    if (deckList.length === 0 && deck) {
+      const retryRes = await fetch("/api/decks");
+      if (retryRes.ok) {
+        deckList = (await retryRes.json()).decks;
+      }
+    }
     setDecks(deckList);
     setActiveDeck(deck);
   }, []);

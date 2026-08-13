@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
-import { getActiveDeck } from "@/lib/decks/deck-service";
+import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { getCardByName, searchCardsByText } from "@/lib/cards/card-repo";
 
 export const findCheaperAlternativeTool = createTool({
@@ -43,11 +43,7 @@ export const findCheaperAlternativeTool = createTool({
       .describe("Round-trip breakdown for the semantic search this call made: OpenRouter embedding call, pgvector query, Postgres hydration"),
   }),
   execute: async ({ cardName, maxPriceUsd }, { requestContext }) => {
-    const userId =
-      (requestContext as RequestContext<{ userId: string }> | undefined)?.get(
-        "userId",
-      ) ?? "anonymous";
-    const deck = await getActiveDeck(userId);
+    const deck = await getRequestDeck(requestContext as RequestContext<ChatRequestContext> | undefined);
     if (!deck) {
       return { hasDeck: false, found: false, alternatives: [] };
     }

@@ -9,9 +9,9 @@ import { findCombosTool } from "@/lib/mastra/tools/find-combos";
 import { manaBaseCheckTool } from "@/lib/mastra/tools/mana-base-check";
 import { importDecklistTool } from "@/lib/mastra/tools/import-decklist";
 import { findCheaperAlternativeTool } from "@/lib/mastra/tools/find-cheaper-alternative";
-import { getActiveDeck } from "@/lib/decks/deck-service";
 import { memory } from "@/lib/mastra/memory";
 import { TopicGateProcessor } from "@/lib/mastra/processors/topic-gate";
+import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 
 const openrouter = createOpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
@@ -20,11 +20,6 @@ const openrouter = createOpenRouter({
 
 const AGENT_MODEL =
   process.env.AGENT_MODEL ?? "mistralai/ministral-8b-2512";
-
-type DeckAgentContext = {
-  userId: string;
-  goopMode: boolean;
-};
 
 const SYSTEM_HEADER = `You are an expert Magic: The Gathering Commander (EDH) deck assistant.
 
@@ -70,7 +65,7 @@ You: "I can't help with code, but I can analyze your loaded deck — want a powe
 - Conversation history is persisted (per user, per thread). Refer back to earlier turns when relevant.
 
 ## Working memory (when you call updateWorkingMemory)
-The \`updateWorkingMemory\` tool requires a \`memory\` argument containing the FULL markdown content of the working memory block (not a diff). Pass an empty string if you have nothing new to record. NEVER call \`updateWorkingMemory\` with an empty argument object — it will fail validation and force a re-prompt.`;
+The \`updateWorkingMemory\` tool requires a \`memory\` argument containing the FULL markdown content of the working memory block (not a diff). Pass an empty string if you have nothing new to record. NEVER call \`updateWorkingMemory\` with an empty argument object — it will fail validation and force a re-prompt. Never write the deck's commander, card list, or other deck contents into working memory — that state can change (the user can switch decks) and working memory persists indefinitely, so it will go stale. Working memory is for durable facts about the user (playstyle, budget preferences, standing requests), not the current deck.`;
 
 const GOOP_MODE_BLOCK = `
 
@@ -84,11 +79,11 @@ export const deckAgent = new Agent({
     "MTG Commander deck assistant. Helps analyze, optimize, and explain Commander decks.",
   instructions: async ({ requestContext }) => {
     const ctx =
-      (requestContext as RequestContext<DeckAgentContext>) ??
-      new RequestContext<DeckAgentContext>();
+      (requestContext as RequestContext<ChatRequestContext>) ??
+      new RequestContext<ChatRequestContext>();
     const userId = ctx.get("userId") ?? "anonymous";
     const goopMode = ctx.get("goopMode") ?? false;
-    const deck = await getActiveDeck(userId);
+    const deck = await getRequestDeck(ctx);
 
     const deckBlock = deck
       ? `## Current loaded deck
@@ -105,6 +100,8 @@ No deck is loaded yet. Direct the user to create or load a deck from the panel o
 userId: ${userId}
 
 ${deckBlock}
+
+The block above is rebuilt fresh from the database on every single request — it is always the true, current state of the user's active deck, including immediately after they switch or create a deck mid-conversation. Working memory and earlier turns in this conversation may describe a *different* deck the user had loaded before switching. Never answer a question about the current deck's commander, cards, or contents using working memory or something said earlier in the conversation — always use the block above (or call list-deck-cards to double check) and ignore any conflicting deck details from earlier turns or working memory.
 
 ## Your tools
 1. **lookup-card** — search the card pool by name (or partial name), with price. Use when the user asks about a specific card.

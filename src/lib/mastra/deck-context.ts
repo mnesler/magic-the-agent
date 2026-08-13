@@ -1,0 +1,47 @@
+import type { RequestContext } from "@mastra/core/request-context";
+import { getActiveDeck, getDeckDetail } from "@/lib/decks/deck-service";
+import type { DeckDetail } from "@/lib/decks/types";
+
+export type ChatRequestContext = {
+  userId: string;
+  goopMode: boolean;
+  // The deck active at the moment this chat request was received -- see
+  // getRequestDeck below for why every deck-scoped tool and the agent's
+  // system prompt must read this instead of independently re-querying.
+  activeDeckId: string | null;
+};
+
+export function getUserId(
+  requestContext: RequestContext<ChatRequestContext> | undefined,
+): string {
+  return requestContext?.get("userId") ?? "anonymous";
+}
+
+// A single chat request can span several LLM steps (a tool call, then a
+// final answer), and the user is free to switch their active deck in the
+// side panel while that response is still streaming -- nothing disables the
+// deck switcher during a request. If every tool and the dynamic system
+// prompt each independently asked deck-service "what's active right now,"
+// a mid-flight switch could make one step's tool result describe deck A
+// while a later step's system prompt describes deck B, producing a reply
+// that self-contradicts about which deck it's even talking about (e.g.
+// "your deck is currently empty... your last loaded deck was Atraxa" when
+// Atraxa was in fact the deck active by the time the reply finished).
+//
+// The API route resolves the active deck exactly once per request and pins
+// it onto the request context (see src/app/api/chat/route.ts). Every site
+// that needs "the deck for this request" must read that pin via this
+// helper instead of calling getActiveDeck directly, so one request is
+// always internally consistent about which deck it's answering for, no
+// matter what changes mid-stream.
+export async function getRequestDeck(
+  requestContext: RequestContext<ChatRequestContext> | undefined,
+): Promise<DeckDetail | null> {
+  const pinnedId = requestContext?.get("activeDeckId");
+  if (pinnedId === undefined) {
+    // Not pinned -- e.g. a call site outside the chat request flow. Fall
+    // back to a live lookup rather than throwing.
+    return getActiveDeck(getUserId(requestContext));
+  }
+  return pinnedId === null ? null : getDeckDetail(pinnedId);
+}

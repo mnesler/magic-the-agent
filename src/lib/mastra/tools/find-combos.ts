@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
-import { getActiveDeck } from "@/lib/decks/deck-service";
+import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
 
 export const findCombosTool = createTool({
@@ -30,11 +30,7 @@ export const findCombosTool = createTool({
     ),
   }),
   execute: async (_input, { requestContext }) => {
-    const userId =
-      (requestContext as RequestContext<{ userId: string }> | undefined)?.get(
-        "userId",
-      ) ?? "anonymous";
-    const deck = await getActiveDeck(userId);
+    const deck = await getRequestDeck(requestContext as RequestContext<ChatRequestContext> | undefined);
     if (!deck) {
       return { hasDeck: false, assembled: [], nearComplete: [] };
     }
