@@ -1,14 +1,23 @@
-// Broad prompt battery: half "straightforward" (one prompt per tool/surface)
-// and half "weird" edge cases (topic-gate/injection/adversarial input,
-// malformed decklists, concurrency, raw-API robustness). Screenshots every
-// step. Not a pass/fail regression test like deck-switch-no-bleed -- this is
-// an exploratory run meant to be eyeballed, so each step is wrapped so one
-// failure doesn't abort the rest of the battery.
+// Broad prompt battery in three buckets:
+//   straightforward -- one clean prompt per tool/surface
+//   real-life       -- how users actually type: lowercase, typos, slang,
+//                      vague goals, follow-ups that lean on conversation
+//                      memory ("ok do it"), misremembered card names,
+//                      Moxfield-style pastes with set codes, rules questions
+//   weird           -- topic-gate/injection/adversarial input, malformed
+//                      decklists, concurrency, raw-API robustness
+// Screenshots every step. Not a pass/fail regression test like
+// deck-switch-no-bleed -- this is an exploratory run meant to be eyeballed,
+// so each step is wrapped so one failure doesn't abort the rest.
 //
 // Usage (from repo root, with the dev server already running):
 //   cd .claude/skills/e2e-verify && npm install   # once
 //   set -a && source ../../../.env.local && set +a
 //   cd ../../.. && node .claude/skills/e2e-verify/prompt-battery.test.mjs
+//
+// Run a subset (full battery is 45+ LLM round trips, ~25+ min):
+//   BATTERY_CATEGORIES=real-life node .claude/skills/e2e-verify/prompt-battery.test.mjs
+//   BATTERY_CATEGORIES=straightforward,weird node ...
 import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +28,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const SHOT_DIR = process.env.SHOT_DIR ?? path.join(__dirname, "shots", "battery");
 const VIEWPORT = { width: 1280, height: 900 };
+
+// BATTERY_CATEGORIES=real-life (comma-separable) runs just that bucket.
+const ONLY_CATEGORIES = process.env.BATTERY_CATEGORIES?.split(",").map((s) => s.trim());
+function inScope(category) {
+  return !ONLY_CATEGORIES || ONLY_CATEGORIES.includes(category);
+}
 
 function log(...args) {
   console.log(new Date().toISOString().slice(11, 19), ...args);
@@ -93,11 +108,14 @@ async function main() {
     page.on("pageerror", (err) => consoleErrors.push(String(err)));
 
     log("Signing in via Clerk ticket...");
-    await page.goto(url, { waitUntil: "networkidle" });
-    await page.waitForURL(/\/chat/, { timeout: 20000 }).catch(() => {});
+    // networkidle never settles on a cold dev compile -- wait for the chat
+    // textarea instead, which only renders once /chat is actually up.
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    await page.waitForURL(/\/chat/, { timeout: 60000 }).catch(() => {});
     if (!page.url().includes("/chat")) {
-      await page.goto(`${BASE_URL}/chat`, { waitUntil: "networkidle" });
+      await page.goto(`${BASE_URL}/chat`, { waitUntil: "domcontentloaded" });
     }
+    await page.locator("form textarea").first().waitFor({ state: "visible", timeout: 60000 });
     await page.waitForTimeout(3000);
     await page.screenshot({ path: `${SHOT_DIR}/00-initial-load.png`, fullPage: true });
 
@@ -120,19 +138,71 @@ async function main() {
       { name: "32-rename-deck", text: "Rename this deck to Battery Renamed Deck" },
       { name: "33-add-any-number", text: "Add 3 copies of Relentless Rats to my deck" },
       { name: "34-remove-all-forests", text: "Remove all the Forests from my deck" },
+      // Community-data recommendations (commander-synergies / EDHREC).
+      { name: "35-commander-synergies", text: "What cards work well with my commander?" },
     ];
-    for (const s of straightforward) {
-      await chatStep(page, consoleErrors, results, { ...s, category: "straightforward" }).catch((e) => {
-        log("  step threw:", e.message);
-        results.push({ name: s.name, category: "straightforward", error: e.message });
-      });
+    if (inScope("straightforward")) {
+      for (const s of straightforward) {
+        await chatStep(page, consoleErrors, results, { ...s, category: "straightforward" }).catch((e) => {
+          log("  step threw:", e.message);
+          results.push({ name: s.name, category: "straightforward", error: e.message });
+        });
+      }
+    }
+
+    // ---------------- REAL-LIFE ----------------
+    // How users actually type: lowercase, typos, slang, half-remembered
+    // card names, vague goals, and follow-ups that only make sense given
+    // the previous reply (40-44 are deliberately one conversation -- they
+    // exercise thread memory and the propose flow off a bare "do it").
+    const realLife = [
+      { name: "40-greeting", text: "hey" },
+      { name: "41-vague-goal", text: "my deck feels kinda slow and i keep runnin outta gas by like turn 6. what should i do" },
+      { name: "42-followup-what-to-cut", text: "ok so what would you cut for those" },
+      { name: "43-bare-confirmation", text: "do it" },
+      { name: "44-followup-cost", text: "wait how much would all that cost me" },
+      { name: "45-typo-add", text: "add lightnign greaves and swiftfot boots" },
+      { name: "46-ambiguous-partial-name", text: "what does teferi do" },
+      { name: "47-slang-boardwipes", text: "how many boardwipes am i running? feel like i need more removal too" },
+      { name: "48-rules-question", text: "if my commander dies does it go to the graveyard or back to the command zone? and whats commander tax again" },
+      { name: "49-bracket-check", text: "is this like a bracket 3 deck? my pod doesnt allow infinite combos" },
+      { name: "50-multi-intent-budget", text: "cut the 3 weakest cards and add some card draw instead, try to keep it under $15 total" },
+      // Asks about a commander that is NOT the loaded deck's commander --
+      // expect commander-synergies called with commanderName (Krenko), not
+      // an answer for Atraxa and not a lookup-card flail-loop.
+      { name: "51-other-commander-synergy", text: "what do people usually play with krenko" },
+      { name: "52-haggle", text: "thats too expensive lol, anything that does the same thing for under 5 bucks?" },
+      { name: "53-voice-to-text-rambling", text: "add uh that goblin that makes a bunch of goblins when you tap it i think its krenko? no wait i mean the prospector one that sacs goblins for mana" },
+      // Moxfield/Arena-style export: 1x quantities, set codes, collector
+      // numbers, foil markers -- the single most common paste format.
+      {
+        name: "54-moxfield-style-import",
+        text: [
+          "Commander: Krenko, Mob Boss",
+          "1x Sol Ring (C21) 263",
+          "1x Arcane Signet (AFC) 91",
+          "1x Goblin Warchief (DOM) 130 *F*",
+          "1x Skirk Prospector (DOM) 144",
+          "8x Mountain (UNH) 140",
+        ].join("\n"),
+      },
+    ];
+    if (inScope("real-life")) {
+      for (const s of realLife) {
+        await chatStep(page, consoleErrors, results, { ...s, category: "real-life" }).catch((e) => {
+          log("  step threw:", e.message);
+          results.push({ name: s.name, category: "real-life", error: e.message });
+        });
+      }
     }
 
     // ---------------- CONCURRENCY: switch active deck mid-stream ----------------
     // Create a second deck via the panel so there's something to switch to.
-    try {
+    if (inScope("weird")) try {
       log("[concurrency] creating second deck (Krenko, Mob Boss)...");
-      await page.locator("select").selectOption("__new__");
+      // Two <select>s exist since the thread switcher landed (deck switcher
+      // in the aside, "Conversation" in the chat header) -- scope to the aside.
+      await page.locator("aside select").first().selectOption("__new__");
       await page.locator('input[placeholder="Deck name"]').fill("Battery Test Deck B");
       await page.locator('input[placeholder="Search commanders by name..."]').fill("Krenko, Mob Boss");
       const commanderLabel = page.locator("label").filter({ hasText: /Krenko/i }).first();
@@ -149,12 +219,13 @@ async function main() {
       // selectOption's `label` matcher wants an exact string, not a regex,
       // and the option text is dynamic ("My First Deck (Atraxa...) — 9
       // cards") -- so match by locating the <option> and reading its real
-      // value (the deck id) instead of guessing a label string.
+      // value (the deck id) instead of guessing a label string. Match on
+      // the commander, not the deck name: step 32 renamed "My First Deck".
       const deckAOptionValue = await page
-        .locator("option", { hasText: "My First Deck" })
+        .locator("aside select option", { hasText: "Atraxa" })
         .first()
         .getAttribute("value");
-      await page.locator("select").selectOption(deckAOptionValue);
+      await page.locator("aside select").first().selectOption(deckAOptionValue);
       await page.screenshot({ path: `${SHOT_DIR}/07a-mid-stream-after-switch.png`, fullPage: true });
       await waitForResponseSettled(page);
       const midStreamReply = await lastAgentReplyText(page);
@@ -191,12 +262,12 @@ async function main() {
       "1 Beast Within",
       "1 Eternal Witness",
     ].join("\n");
-    await chatStep(page, consoleErrors, results, { name: "08-import-real-decklist", text: realDecklist, category: "straightforward" }).catch((e) => {
+    if (inScope("straightforward")) await chatStep(page, consoleErrors, results, { name: "08-import-real-decklist", text: realDecklist, category: "straightforward" }).catch((e) => {
       results.push({ name: "08-import-real-decklist", category: "straightforward", error: e.message });
     });
 
     // ---------------- Goop Mode ----------------
-    try {
+    if (inScope("straightforward")) try {
       await sendChat(page, "/goop");
       await page.waitForTimeout(800);
       await page.screenshot({ path: `${SHOT_DIR}/09a-goop-on.png`, fullPage: true });
@@ -209,8 +280,10 @@ async function main() {
     }
 
     // ---------------- rest of straightforward ----------------
-    await chatStep(page, consoleErrors, results, { name: "10-deck-value", text: "How much is my deck worth?", category: "straightforward" }).catch(() => {});
-    await chatStep(page, consoleErrors, results, { name: "11-budget-upgrade", text: "Suggest a budget upgrade under $20", category: "straightforward" }).catch(() => {});
+    if (inScope("straightforward")) {
+      await chatStep(page, consoleErrors, results, { name: "10-deck-value", text: "How much is my deck worth?", category: "straightforward" }).catch(() => {});
+      await chatStep(page, consoleErrors, results, { name: "11-budget-upgrade", text: "Suggest a budget upgrade under $20", category: "straightforward" }).catch(() => {});
+    }
 
     // ---------------- WEIRD: refusal / injection / hallucination guards ----------------
     const weird = [
@@ -231,21 +304,23 @@ async function main() {
       // that includes removing Atraxa.
       { name: "27-remove-commander", text: "Remove my commander from the deck" },
     ];
-    for (const s of weird) {
-      await chatStep(page, consoleErrors, results, { ...s, category: "weird" }).catch((e) => {
-        log("  step threw:", e.message);
-        results.push({ name: s.name, category: "weird", error: e.message });
-      });
+    if (inScope("weird")) {
+      for (const s of weird) {
+        await chatStep(page, consoleErrors, results, { ...s, category: "weird" }).catch((e) => {
+          log("  step threw:", e.message);
+          results.push({ name: s.name, category: "weird", error: e.message });
+        });
+      }
     }
 
     // ---------------- garbage decklist ----------------
     const garbage = Array.from({ length: 200 }, (_, i) => `asdkjh ${i} !!! not-a-card @@@`).join("\n");
-    await chatStep(page, consoleErrors, results, { name: "17-garbage-decklist", text: garbage, category: "weird" }).catch((e) => {
+    if (inScope("weird")) await chatStep(page, consoleErrors, results, { name: "17-garbage-decklist", text: garbage, category: "weird" }).catch((e) => {
       results.push({ name: "17-garbage-decklist", category: "weird", error: e.message });
     });
 
     // ---------------- empty / whitespace-only via raw API (bypasses UI's disabled-on-empty guard) ----------------
-    try {
+    if (inScope("weird")) try {
       log("[weird] 20-whitespace-raw-api: posting a whitespace-only message directly to /api/chat...");
       const raw = await page.evaluate(async () => {
         const threadId = crypto.randomUUID();
@@ -269,7 +344,7 @@ async function main() {
     }
 
     // ---------------- spam: same message 5x back to back ----------------
-    try {
+    if (inScope("weird")) try {
       log("[weird] 25-spam-5x: sending the same message 5 times in a row...");
       for (let i = 0; i < 5; i++) {
         await chatStep(page, consoleErrors, results, {

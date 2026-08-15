@@ -55,7 +55,9 @@ is `DeckCardEntry[]` (`{card, qty}`) — analysis tools expand by qty for curve/
 
 `lookup-card`, `list-deck-cards`, `analyze-deck`, `propose-deck-changes` (name- or
 id-based entries with qty; resolves names server-side — bulk asks like "add 40 lands"
-are ONE call), `suggest-cards` (Goop Mode only), `find-combos`, `mana-base-check`,
+are ONE call), `suggest-cards` (Goop Mode only), `find-combos`, `commander-synergies`
+(EDHREC community data, lazy-fetched + cached in `mta_commander_synergy` — see
+`src/lib/cards/synergy-repo.ts`), `mana-base-check`,
 `import-decklist`, `find-cheaper-alternative`, `list-decks`, `create-deck`,
 `rename-deck`, `switch-deck`, `delete-deck` (two-step `confirm` gate — dry-run first,
 `confirm: true` only after explicit user confirmation).
