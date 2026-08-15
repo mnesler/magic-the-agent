@@ -4,6 +4,21 @@ import type { RequestContext } from "@mastra/core/request-context";
 import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { searchCardsByText } from "@/lib/cards/card-repo";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
+import {
+  ensureCommanderSynergiesFresh,
+  getSynergyScores,
+} from "@/lib/cards/synergy-repo";
+
+const RESULT_LIMIT = 6;
+// Over-fetch semantic candidates so the synergy re-rank below has real
+// choices to promote -- re-ranking exactly RESULT_LIMIT rows could only
+// reorder them, never surface a community staple from rank 7-18.
+const CANDIDATE_POOL = 18;
+// Blend weights: semantic relevance still dominates (the user asked for
+// "ramp", not "popular cards"), but among comparably relevant cards the
+// ones this commander's community actually plays rise to the top.
+const SEMANTIC_WEIGHT = 0.6;
+const SYNERGY_WEIGHT = 0.4;
 
 export const suggestCardsTool = createTool({
   id: "suggest-cards",
@@ -76,15 +91,39 @@ export const suggestCardsTool = createTool({
       ...deck.cards.map((e) => e.card.id),
     ]);
 
-    const [{ results: matches, timing }, comboCheck] = await Promise.all([
+    const [{ results: semanticMatches, timing }, comboCheck] = await Promise.all([
       searchCardsByText(query, {
         colorIdentity: deck.colorIdentity,
         excludeIds: Array.from(inDeckIds),
-        limit: 6,
+        limit: CANDIDATE_POOL,
         maxPriceUsd,
       }),
       findCombosForDeck([...inDeckIds], deck.colorIdentity, { assembledLimit: 0, nearCompleteLimit: 50 }),
+      // Warm the synergy cache for the deck's commander(s) -- a no-op DB
+      // read except the very first Goop query against a commander. Failures
+      // just mean no synergy boost this turn, never a failed suggestion.
+      ...deck.commanders.map((c) => ensureCommanderSynergiesFresh(c).catch(() => undefined)),
     ]);
+
+    // Phase-2 blended ranking: cosine similarity x EDHREC play-rate for
+    // this commander. Cards the community doesn't chart keep their pure
+    // semantic score (synergy term 0) rather than being penalized out.
+    const synergyByCard = await getSynergyScores(
+      deck.commanders.map((c) => c.id),
+      semanticMatches.map((m) => m.id),
+    );
+    const matches = semanticMatches
+      .map((card) => {
+        const synergy = synergyByCard.get(card.id);
+        const synergyNorm = synergy ? Math.min(Math.max(synergy.synergyScore, 0), 1) : 0;
+        return {
+          ...card,
+          synergy,
+          blendedScore: SEMANTIC_WEIGHT * card.score + SYNERGY_WEIGHT * synergyNorm,
+        };
+      })
+      .sort((a, b) => b.blendedScore - a.blendedScore)
+      .slice(0, RESULT_LIMIT);
 
     // Cards one piece away from a real combo you already own -- keyed by
     // the missing card's oracle_id so this only fires on a reliable match,
@@ -109,9 +148,17 @@ export const suggestCardsTool = createTool({
       message,
       results: matches.map((card) => {
         const combo = comboByCardId.get(card.id);
+        // Reason priority: a completable combo beats a play-rate stat beats
+        // a bare similarity note. The 5% floor keeps fringe stats ("played
+        // in 1% of decks") from reading like an endorsement.
+        const commanderShortName = deck.commanders
+          .map((c) => c.name.split(" // ")[0].split(",")[0])
+          .join(" / ");
         const reason = combo
           ? `Completes a combo with your ${combo.ownedPieces} → ${combo.produces}.`
-          : `Similarity match for "${query}" within your colors.`;
+          : card.synergy && card.synergy.inclusionRate >= 0.05
+            ? `Played in ${Math.round(card.synergy.inclusionRate * 100)}% of ${commanderShortName} decks — matches "${query}".`
+            : `Similarity match for "${query}" within your colors.`;
         return {
           cardId: card.id,
           name: card.name,

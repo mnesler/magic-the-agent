@@ -206,6 +206,52 @@ async function fetchAndStore(commander: MTGCard): Promise<SynergyFetchStatus> {
   return "ok";
 }
 
+// Fetch-if-stale without reading results -- shared by getCommanderSynergies
+// and callers that only need scores to exist (suggest-cards' blended
+// ranking). Never throws on network trouble; returns the fetch status.
+export async function ensureCommanderSynergiesFresh(
+  commander: MTGCard,
+): Promise<SynergyFetchStatus> {
+  const { rows } = await pool.query(
+    `SELECT status, fetched_at FROM mta_commander_synergy_fetches
+     WHERE commander_oracle_id = $1`,
+    [commander.id],
+  );
+  const fetchRow = rows[0];
+  const ageMs = fetchRow ? Date.now() - new Date(fetchRow.fetched_at).getTime() : Infinity;
+  const isFresh = fetchRow
+    ? ageMs < (fetchRow.status === "error" ? REFRESH_ERROR_MS : REFRESH_OK_MS)
+    : false;
+  if (isFresh) return fetchRow.status as SynergyFetchStatus;
+  return fetchAndStore(commander);
+}
+
+// Bulk score lookup for a known candidate set -- suggest-cards re-ranking.
+// Callers should ensureCommanderSynergiesFresh first; this is a pure read.
+// Partner decks pass both commander ids; a card charting under both keeps
+// its best numbers.
+export async function getSynergyScores(
+  commanderIds: string[],
+  cardIds: string[],
+): Promise<Map<string, { synergyScore: number; inclusionRate: number }>> {
+  if (commanderIds.length === 0 || cardIds.length === 0) return new Map();
+  const { rows } = await pool.query(
+    `SELECT card_oracle_id, max(synergy_score) AS synergy_score, max(inclusion_rate) AS inclusion_rate
+     FROM mta_commander_synergy
+     WHERE commander_oracle_id = ANY($1::uuid[]) AND card_oracle_id = ANY($2::uuid[])
+     GROUP BY card_oracle_id`,
+    [commanderIds, cardIds],
+  );
+  const map = new Map<string, { synergyScore: number; inclusionRate: number }>();
+  for (const row of rows) {
+    map.set(row.card_oracle_id, {
+      synergyScore: Number(row.synergy_score),
+      inclusionRate: Number(row.inclusion_rate),
+    });
+  }
+  return map;
+}
+
 // Fetch-if-stale, then read. Never throws on network trouble -- callers get
 // status: "error" and whatever cached rows exist (possibly none).
 export async function getCommanderSynergies(
@@ -213,22 +259,7 @@ export async function getCommanderSynergies(
   opts: { excludeIds?: string[]; limit?: number } = {},
 ): Promise<CommanderSynergyResult> {
   const limit = opts.limit ?? 20;
-
-  const { rows: fetchRows } = await pool.query(
-    `SELECT status, fetched_at, total_decks FROM mta_commander_synergy_fetches
-     WHERE commander_oracle_id = $1`,
-    [commander.id],
-  );
-  const fetchRow = fetchRows[0];
-  const ageMs = fetchRow ? Date.now() - new Date(fetchRow.fetched_at).getTime() : Infinity;
-  const isFresh = fetchRow
-    ? ageMs < (fetchRow.status === "error" ? REFRESH_ERROR_MS : REFRESH_OK_MS)
-    : false;
-
-  let status: SynergyFetchStatus = fetchRow?.status ?? "error";
-  if (!isFresh) {
-    status = await fetchAndStore(commander);
-  }
+  const status = await ensureCommanderSynergiesFresh(commander);
 
   const excludeIds = opts.excludeIds ?? [];
   // Basic lands chart on EDHREC's land lists but are never a useful
