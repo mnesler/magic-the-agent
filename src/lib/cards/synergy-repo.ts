@@ -296,3 +296,34 @@ export async function getCommanderSynergies(
   );
   return { status, totalDecks: totalRows[0]?.total_decks ?? null, results };
 }
+
+export interface CardCommanderPairing {
+  commanderName: string;
+  synergyScore: number;
+  inclusionRate: number;
+}
+
+// Reverse lookup: for a given (non-commander) card, which commanders play
+// it most, most-synergistic first. Used as LLM-tagging context in
+// scripts/enrich-cards-llm.ts -- e.g. a card charting high with
+// sacrifice-heavy commanders is a strong signal for an "aristocrats" tag
+// that neither Scryfall's oracle tags nor raw oracle text capture.
+export async function getTopCommandersForCard(
+  cardOracleId: string,
+  limit = 5,
+): Promise<CardCommanderPairing[]> {
+  const { rows } = await pool.query(
+    `SELECT c.name, s.synergy_score, s.inclusion_rate
+     FROM mta_commander_synergy s
+     JOIN mta_cards c ON c.oracle_id = s.commander_oracle_id
+     WHERE s.card_oracle_id = $1
+     ORDER BY s.synergy_score DESC
+     LIMIT $2`,
+    [cardOracleId, limit],
+  );
+  return rows.map((row) => ({
+    commanderName: row.name,
+    synergyScore: Number(row.synergy_score),
+    inclusionRate: Number(row.inclusion_rate),
+  }));
+}

@@ -189,6 +189,81 @@ export async function searchCardsByText(
   };
 }
 
+// Normalizes free text into the lowercase-hyphenated shape both tag
+// sources use (Scryfall's oracle_tags slugs, and the LLM enrichment
+// prompt's instructed format) -- so a tagHint like "Board Wipe" or
+// "board_wipe" still matches "board-wipe". (No singularization: a plural
+// like "Board Wipes" will NOT match -- the Goop prompt instructs exact
+// singular slugs, and unknown tags are ignored gracefully.)
+function normalizeTagSlug(tag: string): string {
+  return tag.trim().toLowerCase().replace(/[\s_]+/g, "-");
+}
+
+// True if a tag slug actually exists in either tag source -- callers
+// (suggest-cards' tagHint) must check this before trusting agent-supplied
+// input, since nothing stops the model from inventing a plausible-looking
+// slug.
+export async function isKnownTag(tag: string): Promise<boolean> {
+  const slug = normalizeTagSlug(tag);
+  const { rows } = await pool.query(
+    `SELECT 1 FROM mta_card_tags WHERE tag_slug = $1
+     UNION
+     SELECT 1 FROM mta_card_enrichment WHERE $1 = ANY(functional_tags)
+     LIMIT 1`,
+    [slug],
+  );
+  return rows.length > 0;
+}
+
+// Structured, deterministic card lookup by functional tag -- the
+// complement to searchCardsByText's fuzzy vector search. Unions Scryfall's
+// crowdsourced mechanical tags (mta_card_tags) with the LLM-generated
+// archetype tags (mta_card_enrichment.functional_tags), so a known
+// category like "ramp" or "stax" doesn't depend on embedding quality at
+// all. Ranked primarily by Scryfall's edhrec_rank (lower = more played) so
+// iconic examples surface first -- tag weight is only a tiebreak, NOT the
+// primary sort: an early version led with weight and let LLM-tag matches
+// (a flat mid-tier weight) bury genuine Scryfall "median"-weight staples
+// like Smothering Tithe/Ancient Tomb under obscure cards that merely
+// happened to get tagged first.
+export async function searchCardsByTag(
+  tag: string,
+  opts: {
+    colorIdentity?: ManaColor[];
+    excludeIds?: string[];
+    limit?: number;
+    maxPriceUsd?: number;
+  } = {},
+): Promise<MTGCard[]> {
+  const slug = normalizeTagSlug(tag);
+  const limit = opts.limit ?? 12;
+  const excludeIds = opts.excludeIds ?? [];
+
+  const { rows } = await pool.query(
+    `WITH matches AS (
+       SELECT oracle_id,
+         CASE weight WHEN 'very_strong' THEN 3 WHEN 'strong' THEN 2 ELSE 1 END AS weight_rank
+       FROM mta_card_tags WHERE tag_slug = $1
+       UNION ALL
+       SELECT oracle_id, 2 AS weight_rank
+       FROM mta_card_enrichment WHERE $1 = ANY(functional_tags)
+     ),
+     ranked AS (
+       SELECT oracle_id, MAX(weight_rank) AS weight_rank FROM matches GROUP BY oracle_id
+     )
+     SELECT c.*
+     FROM ranked r
+     JOIN mta_cards c ON c.oracle_id = r.oracle_id
+     WHERE NOT (c.oracle_id = ANY($2::uuid[]))
+       AND ($3::text[] IS NULL OR c.color_identity <@ $3::text[])
+       AND ($4::numeric IS NULL OR c.type_line LIKE 'Basic Land%' OR c.price_usd <= $4::numeric)
+     ORDER BY c.edhrec_rank ASC NULLS LAST, r.weight_rank DESC
+     LIMIT $5`,
+    [slug, excludeIds, opts.colorIdentity ?? null, opts.maxPriceUsd ?? null, limit],
+  );
+  return rows.map(rowToCard);
+}
+
 // MUST stay semantically identical to db/migrations/0005_commander_
 // eligibility_backfill.sql and the ingest-time flag in scripts/
 // ingest-cards.ts: legendary creatures of any kind ("Legendary Artifact

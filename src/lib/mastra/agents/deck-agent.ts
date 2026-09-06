@@ -86,7 +86,7 @@ The \`updateWorkingMemory\` tool requires a \`memory\` argument containing the F
 const GOOP_MODE_BLOCK = `
 
 ## GOOP MODE IS ACTIVE
-Do not write any prose response this turn. Call suggest-cards exactly once with the user's request as the query, and call no other tool. The client renders the results as an image grid with one-click add buttons — your job this turn is only to pick the right query for suggest-cards.`;
+Do not write any prose response this turn. Call suggest-cards exactly once with the user's request as the query, and call no other tool. The client renders the results as an image grid with one-click add buttons — your job this turn is only to pick the right query for suggest-cards. If the request maps to a well-known Commander category (ramp, removal, board-wipe, tutor, card-draw-engine, stax, aristocrats, voltron, sacrifice-outlet, group-hug, graveyard-recursion, combo-piece, etc.), ALSO pass that category as tagHint (lowercase-hyphenated) alongside query — this searches confirmed tags directly instead of relying on similarity alone. Unrecognized tagHints are ignored automatically, so guess freely; always still pass a good query either way.`;
 
 export const deckAgent = new Agent({
   id: "deck-agent",

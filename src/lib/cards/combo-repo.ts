@@ -119,3 +119,31 @@ export async function findCombosForDeck(
     nearComplete: nearComplete.slice(0, nearCompleteLimit),
   };
 }
+
+export interface CardComboSummary {
+  description: string;
+  produces: string[];
+  cardNames: string[]; // the full combo, including the card this was looked up for
+}
+
+// Reverse lookup: every combo this specific card is a piece of, most
+// popular first. Used as LLM-tagging context in scripts/enrich-cards-llm.ts
+// -- a card's combo memberships are a strong signal for archetype tags
+// (e.g. "combo-piece", "infinite-mana") that neither Scryfall's oracle
+// tags nor raw oracle text capture on their own.
+export async function getCombosForCard(oracleId: string, limit = 5): Promise<CardComboSummary[]> {
+  const { rows } = await pool.query(
+    `SELECT c.description, c.produces, c.card_names
+     FROM combo_cards cc
+     JOIN combos c ON c.id = cc.combo_id
+     WHERE cc.oracle_id = $1
+     ORDER BY c.popularity DESC
+     LIMIT $2`,
+    [oracleId, limit],
+  );
+  return rows.map((row) => ({
+    description: row.description ?? "",
+    produces: parseJsonArray(row.produces),
+    cardNames: parseJsonArray(row.card_names),
+  }));
+}

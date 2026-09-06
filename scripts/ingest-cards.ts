@@ -29,6 +29,9 @@ export interface ScryfallFace {
   oracle_text?: string;
   colors?: string[];
   image_uris?: { normal?: string };
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
 }
 
 export interface ScryfallCard {
@@ -46,6 +49,11 @@ export interface ScryfallCard {
   legalities?: { commander?: string };
   produced_mana?: string[];
   prices?: { usd?: string | null; usd_foil?: string | null };
+  keywords?: string[];
+  power?: string;
+  toughness?: string;
+  loyalty?: string;
+  edhrec_rank?: number;
 }
 
 export interface CardRow {
@@ -62,6 +70,11 @@ export interface CardRow {
   is_commander_eligible: boolean;
   produced_mana: string[];
   price_usd: string | null;
+  keywords: string[];
+  power: string | null;
+  toughness: string | null;
+  loyalty: string | null;
+  edhrec_rank: number | null;
 }
 
 function parseArgs() {
@@ -151,6 +164,11 @@ export function toCardRow(card: ScryfallCard): CardRow | null {
       /can be your commander/i.test(oracleText),
     produced_mana: card.produced_mana ?? [],
     price_usd: priceUsd,
+    keywords: card.keywords ?? [],
+    power: card.power ?? face?.power ?? null,
+    toughness: card.toughness ?? face?.toughness ?? null,
+    loyalty: card.loyalty ?? face?.loyalty ?? null,
+    edhrec_rank: card.edhrec_rank ?? null,
   };
 }
 
@@ -159,7 +177,8 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
   const cols = [
     "oracle_id", "name", "mana_cost", "cmc", "colors", "color_identity",
     "type_line", "oracle_text", "rarity", "image_url", "is_commander_eligible",
-    "produced_mana", "price_usd", "updated_at",
+    "produced_mana", "price_usd", "keywords", "power", "toughness", "loyalty",
+    "edhrec_rank", "updated_at",
   ];
   const values: unknown[] = [];
   const placeholders = rows.map((row, i) => {
@@ -167,7 +186,8 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
     values.push(
       row.oracle_id, row.name, row.mana_cost, row.cmc, row.colors, row.color_identity,
       row.type_line, row.oracle_text, row.rarity, row.image_url, row.is_commander_eligible,
-      row.produced_mana, row.price_usd, new Date(),
+      row.produced_mana, row.price_usd, row.keywords, row.power, row.toughness, row.loyalty,
+      row.edhrec_rank, new Date(),
     );
     return `(${cols.map((_, j) => `$${base + j + 1}`).join(",")})`;
   });
@@ -187,6 +207,11 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
        is_commander_eligible = EXCLUDED.is_commander_eligible,
        produced_mana = EXCLUDED.produced_mana,
        price_usd = EXCLUDED.price_usd,
+       keywords = EXCLUDED.keywords,
+       power = EXCLUDED.power,
+       toughness = EXCLUDED.toughness,
+       loyalty = EXCLUDED.loyalty,
+       edhrec_rank = EXCLUDED.edhrec_rank,
        updated_at = EXCLUDED.updated_at`,
     values,
   );
@@ -194,7 +219,12 @@ async function upsertCardsBatch(rows: CardRow[]): Promise<void> {
 
 async function embedAndUpsertBatch(rows: CardRow[]): Promise<void> {
   if (rows.length === 0) return;
-  const texts = rows.map((r) => `${r.name}\n${r.type_line}\n${r.oracle_text}`);
+  // Deliberately excludes r.name: including it made short queries match by
+  // literal name-substring instead of real semantics (query "ramp" ranked
+  // "Rampaging Raptor" over Sol Ring, whose oracle text shares no words
+  // with "ramp" at all). See scripts/backfill-card-embeddings.ts for the
+  // one-time re-embed of cards ingested before this fix.
+  const texts = rows.map((r) => `${r.type_line}\n${r.oracle_text}`);
   const vectors = await embedTexts(texts);
   await vectorStore.upsert({
     indexName: CARDS_INDEX_NAME,

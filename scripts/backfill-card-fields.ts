@@ -1,9 +1,10 @@
-// One-time backfill of produced_mana + price_usd for cards already ingested
-// by scripts/ingest-cards.ts (added in db/migrations/0003_card_extras.sql,
-// after the original full ingest ran). Re-streams Scryfall's oracle_cards
-// and does a plain relational UPDATE per batch -- no embeddings, no
-// pgvector writes, so this is much faster than a full re-ingest. Safe to
-// re-run.
+// One-time backfill of fields added to mta_cards after the original full
+// ingest ran: produced_mana + price_usd (0003_card_extras.sql), and
+// keywords/power/toughness/loyalty/edhrec_rank (0007_card_enrichment.sql,
+// part of the corpus rebuild for retrieval quality). Re-streams Scryfall's
+// oracle_cards and does a plain relational UPDATE per batch -- no
+// embeddings, no pgvector writes, so this is much faster than a full
+// re-ingest. Safe to re-run.
 //
 // Usage: npm run db:backfill-fields
 
@@ -20,16 +21,26 @@ async function updateBatch(rows: CardRow[]): Promise<void> {
   // per-row VALUES list with its own ::text[] cast avoids that ambiguity.
   const values: unknown[] = [];
   const rowsSql = rows.map((row, i) => {
-    const base = i * 3;
-    values.push(row.oracle_id, row.produced_mana, row.price_usd);
-    return `($${base + 1}::uuid, $${base + 2}::text[], $${base + 3}::numeric)`;
+    const base = i * 8;
+    values.push(
+      row.oracle_id, row.produced_mana, row.price_usd,
+      row.keywords, row.power, row.toughness, row.loyalty, row.edhrec_rank,
+    );
+    return `($${base + 1}::uuid, $${base + 2}::text[], $${base + 3}::numeric, ` +
+      `$${base + 4}::text[], $${base + 5}::text, $${base + 6}::text, $${base + 7}::text, $${base + 8}::integer)`;
   });
 
   await pool.query(
     `UPDATE mta_cards AS m
      SET produced_mana = v.produced_mana,
-         price_usd = v.price_usd
-     FROM (VALUES ${rowsSql.join(",")}) AS v(oracle_id, produced_mana, price_usd)
+         price_usd = v.price_usd,
+         keywords = v.keywords,
+         power = v.power,
+         toughness = v.toughness,
+         loyalty = v.loyalty,
+         edhrec_rank = v.edhrec_rank
+     FROM (VALUES ${rowsSql.join(",")})
+       AS v(oracle_id, produced_mana, price_usd, keywords, power, toughness, loyalty, edhrec_rank)
      WHERE m.oracle_id = v.oracle_id`,
     values,
   );
