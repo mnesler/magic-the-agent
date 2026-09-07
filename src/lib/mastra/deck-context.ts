@@ -12,6 +12,12 @@ export type ChatRequestContext = {
   // The Mastra Memory thread this chat request belongs to -- lets tools
   // stamp proposals with the thread that created them.
   threadId: string | null;
+  // Set by list-deck-cards after it serves a full listing, so an identical
+  // repeat call in the same turn (small models retry tools) short-circuits
+  // to a compact "already listed" result instead of re-emitting the whole
+  // deck. Keyed by deck id: a mid-turn pinActiveDeck change (switch-deck,
+  // import-decklist, ...) makes the next call list the new deck normally.
+  listedDeckCardsForDeckId?: string | null;
 };
 
 export function getUserId(

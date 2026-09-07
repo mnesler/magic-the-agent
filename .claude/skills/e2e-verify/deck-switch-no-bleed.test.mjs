@@ -116,7 +116,9 @@ async function main() {
 
     // --- Switch to a brand-new deck B, same thread ---
     log("Opening '+ New Deck...'...");
-    await page.locator("select").selectOption("__new__");
+    // "aside select" not bare "select": the chat header's thread-switcher
+    // added a second <select>, which trips Playwright strict mode.
+    await page.locator("aside select").first().selectOption("__new__");
     await page.locator('input[placeholder="Deck name"]').fill(DECK_B_NAME);
     await page.locator('input[placeholder="Search commanders by name..."]').fill(DECK_B_COMMANDER_QUERY);
 

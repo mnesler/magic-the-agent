@@ -1,0 +1,427 @@
+<title>Re-ranking in Magic the Agent</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --surface: #fffefb;
+    --surface-2: #efeeea;
+    --ink: #20232a;
+    --ink-soft: #565b66;
+    --border: #dcdad3;
+    --accent: #5b45b8;
+    --accent-soft: #eeeaf9;
+    --good: #2e7d4f;
+    --good-soft: #e3f0e8;
+    --bad: #b0433a;
+    --bad-soft: #f6e7e5;
+    --new-glow: #5b45b8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15171b;
+      --surface: #1d2025;
+      --surface-2: #24272d;
+      --ink: #e6e4de;
+      --ink-soft: #a3a8b3;
+      --border: #34383f;
+      --accent: #9d8ce0;
+      --accent-soft: #2a2540;
+      --good: #6fbf90;
+      --good-soft: #1f3129;
+      --bad: #e08a82;
+      --bad-soft: #3a2523;
+      --new-glow: #9d8ce0;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15171b;
+    --surface: #1d2025;
+    --surface-2: #24272d;
+    --ink: #e6e4de;
+    --ink-soft: #a3a8b3;
+    --border: #34383f;
+    --accent: #9d8ce0;
+    --accent-soft: #2a2540;
+    --good: #6fbf90;
+    --good-soft: #1f3129;
+    --bad: #e08a82;
+    --bad-soft: #3a2523;
+    --new-glow: #9d8ce0;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 15px; line-height: 1.55;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 36px 20px 80px; }
+
+  header h1 {
+    font-size: clamp(24px, 4vw, 34px); font-weight: 800; letter-spacing: -0.02em;
+    margin: 0 0 8px; text-wrap: balance;
+  }
+  header .sub { color: var(--ink-soft); font-size: 16px; margin: 0 0 24px; max-width: 70ch; }
+  .eyebrow {
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 8px;
+  }
+
+  /* ---- mode toggle ---- */
+  .toggle {
+    display: inline-flex; border: 1px solid var(--border); border-radius: 10px;
+    overflow: hidden; margin-bottom: 26px; background: var(--surface);
+  }
+  .toggle button {
+    font: inherit; font-weight: 650; padding: 10px 22px; border: none; cursor: pointer;
+    background: transparent; color: var(--ink-soft);
+  }
+  .toggle button.on { background: var(--accent); color: #fff; }
+  .toggle button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  /* ---- pipeline ---- */
+  .pipe-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .pipeline {
+    display: flex; align-items: stretch; gap: 0; min-width: 940px; margin-bottom: 8px;
+  }
+  .stage {
+    flex: 1; background: var(--surface); border: 1.5px solid var(--border); border-radius: 12px;
+    padding: 13px 13px 11px; cursor: pointer; position: relative; min-width: 128px;
+    transition: border-color 0.15s, box-shadow 0.15s, opacity 0.3s;
+  }
+  .stage:hover { border-color: var(--accent); }
+  .stage.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .stage h3 { margin: 0 0 5px; font-size: 13.5px; font-weight: 750; }
+  .stage p { margin: 0; font-size: 12px; color: var(--ink-soft); line-height: 1.4; }
+  .stage .stat {
+    display: inline-block; margin-top: 7px; font-size: 11px; font-weight: 700;
+    background: var(--surface-2); border-radius: 999px; padding: 2px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stage.new-stage { border-style: dashed; }
+  body[data-mode="proposed"] .stage.new-stage {
+    border-style: solid; border-color: var(--new-glow);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  body[data-mode="proposed"] .stage.new-stage.selected { box-shadow: 0 0 0 5px var(--accent-soft); }
+  body[data-mode="today"] .stage.new-stage { opacity: 0.38; }
+  .stage .badge {
+    position: absolute; top: -9px; right: 10px; font-size: 10px; font-weight: 800;
+    letter-spacing: 0.08em; text-transform: uppercase; color: #fff; background: var(--new-glow);
+    border-radius: 999px; padding: 2px 8px; display: none;
+  }
+  body[data-mode="proposed"] .stage.new-stage .badge { display: block; }
+
+  .arrow { flex: 0 0 34px; display: flex; align-items: center; justify-content: center; }
+  .arrow svg { width: 26px; height: 16px; color: var(--ink-soft); }
+
+  /* ---- detail panel ---- */
+  .detail {
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: 0 10px 10px 0; padding: 14px 18px; margin: 16px 0 34px;
+    font-size: 14.5px; max-width: 86ch;
+  }
+  .detail h4 { margin: 0 0 6px; font-size: 14px; }
+  .detail p { margin: 0 0 8px; color: var(--ink-soft); }
+  .detail p:last-child { margin-bottom: 0; }
+  .detail code {
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.85em;
+    background: var(--surface-2); padding: 1px 5px; border-radius: 4px;
+  }
+
+  /* ---- worked example ---- */
+  h2 { font-size: 21px; font-weight: 750; margin: 8px 0 4px; letter-spacing: -0.01em; }
+  .example-sub { color: var(--ink-soft); font-size: 14px; margin: 0 0 16px; max-width: 80ch; }
+  .query-chip {
+    display: inline-block; font-weight: 650; background: var(--accent-soft); color: var(--accent);
+    border-radius: 999px; padding: 3px 12px; font-size: 13.5px;
+  }
+
+  .tbl-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 780px; font-size: 13.5px; }
+  thead th {
+    text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--ink-soft); padding: 10px 14px 8px; border-bottom: 2px solid var(--border);
+    white-space: nowrap;
+  }
+  thead th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody td { padding: 8px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr { transition: background 0.3s; }
+  td .cardname { font-weight: 650; }
+  td .why { font-size: 11.5px; color: var(--ink-soft); display: block; white-space: normal; max-width: 240px; }
+
+  tr.cut td { opacity: 0.45; }
+  tr.cut td .cardname { text-decoration: line-through; text-decoration-thickness: 1px; }
+  .verdict {
+    font-size: 11px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase;
+    border-radius: 999px; padding: 2px 9px; white-space: nowrap;
+  }
+  .verdict.in  { background: var(--good-soft); color: var(--good); }
+  .verdict.out { background: var(--bad-soft); color: var(--bad); }
+  .verdict.gone { background: var(--surface-2); color: var(--ink-soft); }
+  td.rr.disabled { color: var(--ink-soft); opacity: 0.45; }
+
+  .grid-preview { margin-top: 22px; }
+  .grid-preview .label {
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--ink-soft); margin-bottom: 8px;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip {
+    border: 1.5px solid var(--border); background: var(--surface); border-radius: 10px;
+    padding: 7px 13px; font-size: 13px; font-weight: 650;
+    transition: border-color 0.3s, background 0.3s;
+  }
+  .chip.goodpick { border-color: var(--good); background: var(--good-soft); }
+  .chip.junkpick { border-color: var(--bad); background: var(--bad-soft); }
+
+  .fineprint { font-size: 12px; color: var(--ink-soft); margin-top: 26px; max-width: 86ch; }
+  .fineprint code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">Magic the Agent · Goop Mode pipeline</p>
+  <h1>Where a re-ranker fits in the suggestion pipeline</h1>
+  <p class="sub">Toggle between the pipeline as it runs <strong>today</strong> and with the <strong>proposed re-rank stage</strong>. Click any stage for detail, then scroll to the worked example to watch the same query produce different suggestions.</p>
+</header>
+
+<div class="toggle" role="tablist" aria-label="Pipeline mode">
+  <button id="btn-today" class="on" role="tab" aria-selected="true">Today</button>
+  <button id="btn-proposed" role="tab" aria-selected="false">With re-ranker</button>
+</div>
+
+<div class="pipe-scroll">
+<div class="pipeline" id="pipeline">
+  <div class="stage" data-stage="query" tabindex="0">
+    <h3>1 · Query</h3>
+    <p>User asks in Goop Mode; agent picks <code>query</code> (+ <code>tagHint</code> if it maps).</p>
+    <span class="stat">suggest-cards</span>
+  </div>
+  <div class="arrow"><svg viewBox="0 0 26 16" aria-hidden="true"><path d="M0 8h20m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+  <div class="stage" data-stage="recall" tabindex="0">
+    <h3>2 · Recall</h3>
+    <p>Embed query → pgvector cosine top-K → hydrate, color/price filter.</p>
+    <span class="stat" id="pool-stat">pool: 18</span>
+  </div>
+  <div class="arrow"><svg viewBox="0 0 26 16" aria-hidden="true"><path d="M0 8h20m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+  <div class="stage" data-stage="tags" tabindex="0">
+    <h3>3 · Tag merge</h3>
+    <p>Confirmed-tag matches join the pool at score 1.0 (skips re-rank — already ground truth).</p>
+    <span class="stat">deterministic</span>
+  </div>
+  <div class="arrow"><svg viewBox="0 0 26 16" aria-hidden="true"><path d="M0 8h20m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+  <div class="stage new-stage" data-stage="rerank" tabindex="0">
+    <span class="badge">new</span>
+    <h3>4 · Relevance re-rank</h3>
+    <p>One cheap LLM call <em>reads</em> each candidate's text against the query; scores 0–1.</p>
+    <span class="stat" id="rr-stat">not present</span>
+  </div>
+  <div class="arrow"><svg viewBox="0 0 26 16" aria-hidden="true"><path d="M0 8h20m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+  <div class="stage" data-stage="blend" tabindex="0">
+    <h3>5 · Popularity blend</h3>
+    <p>Relevance × EDHREC play-rate for <em>this</em> commander.</p>
+    <span class="stat" id="blend-stat">0.6·cosine + 0.4·synergy</span>
+  </div>
+  <div class="arrow"><svg viewBox="0 0 26 16" aria-hidden="true"><path d="M0 8h20m0 0l-6-6m6 6l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg></div>
+  <div class="stage" data-stage="output" tabindex="0">
+    <h3>6 · Top 6</h3>
+    <p>Image grid with one-click adds; reasons: combo &gt; play-rate &gt; tag &gt; similarity.</p>
+    <span class="stat">Goop grid</span>
+  </div>
+</div>
+</div>
+
+<div class="detail" id="detail" aria-live="polite">
+  <h4>Click a stage</h4>
+  <p>Each box above is a real step in <code>suggest-cards</code> (src/lib/mastra/tools/suggest-cards.ts). The dashed box is the proposed addition — flip the toggle to see it activate and change the numbers below.</p>
+</div>
+
+<h2>Worked example: <span class="query-chip">“mana acceleration”</span> on a Krenko deck</h2>
+<p class="example-sub" id="example-sub"></p>
+
+<div class="tbl-scroll">
+<table id="tbl">
+  <thead>
+    <tr>
+      <th>Candidate</th>
+      <th class="num">Cosine</th>
+      <th class="num" id="th-rr">Re-rank</th>
+      <th class="num">Synergy</th>
+      <th class="num">Final</th>
+      <th>Verdict</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+</div>
+
+<div class="grid-preview">
+  <div class="label">What the user's Goop grid shows</div>
+  <div class="chips" id="chips"></div>
+</div>
+
+<p class="fineprint">
+  Cosine scores for the five junk cards are the real values from a live probe of our index; the ramp cards' cosines and all re-rank scores are illustrative. Synergy values are real EDHREC inclusion-rates for Krenko where we have them (Arcane Signet 52%, Mind Stone 20%, Commander's Sphere 8%). The tag branch is left out of this example on purpose: “mana acceleration” is exactly the kind of phrasing where the agent may not map a usable <code>tagHint</code> — which is when re-ranking matters most. Formula today: <code>0.6·cosine + 0.4·synergy</code>. Proposed: <code>0.6·rerank + 0.4·synergy</code>, with recall widened from ~18 to ~50 candidates so the good cards enter the pool at all.
+</p>
+</div>
+
+<script>
+(function () {
+  // ---- data -------------------------------------------------------------
+  // junk cosines: real probe values against the live pgvector index.
+  // ramp cosines + rerank scores: illustrative. synergy: real EDHREC
+  // inclusion-rates for Krenko where known.
+  var CANDS = [
+    { name: "Perilous Snare",     why: "matches 'momentum/speed' vocabulary, not mana", cos: 0.431, syn: 0.00, rr: 0.10, junk: true,  inPoolToday: true },
+    { name: "Racers' Scoreboard", why: "'start your engines' card — zero mana relevance", cos: 0.426, syn: 0.00, rr: 0.05, junk: true,  inPoolToday: true },
+    { name: "Starting Column",    why: "another racing/speed card", cos: 0.418, syn: 0.00, rr: 0.05, junk: true,  inPoolToday: true },
+    { name: "Momentum Breaker",   why: "'momentum' subword match", cos: 0.407, syn: 0.00, rr: 0.10, junk: true,  inPoolToday: true },
+    { name: "Aether Syphon",      why: "drains mana — adjacent words, wrong function", cos: 0.406, syn: 0.00, rr: 0.15, junk: true,  inPoolToday: true },
+    { name: "Arcane Signet",      why: "2-mana rock; in 52% of Krenko decks", cos: 0.360, syn: 0.52, rr: 0.95, junk: false, inPoolToday: true },
+    { name: "Sol Ring",           why: "the format's best ramp; ranked ~#35 by cosine", cos: 0.350, syn: 0.85, rr: 0.98, junk: false, inPoolToday: false },
+    { name: "Mind Stone",         why: "rock + late-game draw; 20% of Krenko decks", cos: 0.340, syn: 0.20, rr: 0.92, junk: false, inPoolToday: false },
+    { name: "Fire Diamond",       why: "on-color rock", cos: 0.330, syn: 0.30, rr: 0.90, junk: false, inPoolToday: false },
+    { name: "Commander's Sphere", why: "rock + cantrip sac", cos: 0.320, syn: 0.08, rr: 0.93, junk: false, inPoolToday: false },
+    { name: "Thought Vessel",     why: "rock + no max hand size", cos: 0.325, syn: 0.18, rr: 0.91, junk: false, inPoolToday: false }
+  ];
+
+  var DETAILS = {
+    query: {
+      t: "1 · Query — the agent's only real decision in Goop Mode",
+      today: "The Goop Mode system-prompt block tells the model: call suggest-cards exactly once, no prose. It passes the user's request as <code>query</code>, plus a <code>tagHint</code> when the request maps to a known Commander category. “Mana acceleration” may not map to a valid slug — then everything rides on semantic recall.",
+      proposed: "Unchanged. The re-ranker doesn't need the agent to do anything differently — it lives entirely inside the tool."
+    },
+    recall: {
+      t: "2 · Recall — cheap and broad, scores are only rough",
+      today: "The query is embedded (text-embedding-3-small via OpenRouter), pgvector returns top-K by cosine over ~32k cards, rows are hydrated from Postgres and filtered by color identity and budget. Today it keeps 18 candidates — and for fuzzy phrasings the top of that pool can be lexical junk while the right cards sit at rank 30–50.",
+      proposed: "Widened to ~50 candidates. This is the key companion change: a re-ranker fixes precision, never recall — if Sol Ring isn't retrieved, no re-scoring can surface it. Letting borderline junk in becomes safe, because killing junk is now stage 4's job."
+    },
+    tags: {
+      t: "3 · Tag merge — deterministic ground truth",
+      today: "If the agent passed a valid tagHint, cards confirmed to carry that tag (Scryfall Tagger ∪ LLM enrichment) join the pool with semantic score 1.0, ranked by EDHREC popularity. A confirmed tag is a fact, not a guess.",
+      proposed: "Unchanged — and tag-confirmed candidates are exempt from re-ranking. Re-scoring ground truth wastes budget and can only add noise. The re-ranker earns its keep on pure-semantic candidates, i.e. exactly the queries where no tagHint fired."
+    },
+    rerank: {
+      t: "4 · Relevance re-rank — the new stage",
+      today: "Doesn't exist yet. Ranking trusts raw cosine similarity, which can't tell that Racers' Scoreboard has nothing to do with mana — it only knows the embeddings are near each other.",
+      proposed: "One call to a cheap model through the existing OpenRouter path: the query plus each candidate's name, type line, oracle text, and LLM functional summary. The model <em>reads</em> both texts and scores relevance 0–1. Racers' Scoreboard fails that reading (~0.05); Fire Diamond passes (~0.9). Adds one LLM round-trip (~1–2s) inside a turn that already tolerates far more. Ships as a change to suggest-cards alone — no re-embed, no migration."
+    },
+    blend: {
+      t: "5 · Popularity blend — already a re-ranker, but for popularity",
+      today: "<code>0.6 × cosine + 0.4 × synergy</code>, where synergy is the EDHREC play-rate for this deck's commander (cached in mta_commander_synergy). It can promote a community staple among comparably relevant cards — but it can't rescue a query where the 'relevant' cards are junk, because junk keeps its high cosine and real ramp never entered the pool.",
+      proposed: "<code>0.6 × rerank + 0.4 × synergy</code>. The re-rank score replaces raw cosine — cosine's whole job was to approximate what the re-ranker now measures directly. Synergy still arbitrates among the survivors: Sol Ring (85% of Krenko decks) beats Commander's Sphere (8%) even though both read as ramp."
+    },
+    output: {
+      t: "6 · Top 6 — what the user actually sees",
+      today: "The grid renders the six best finals with reasons (combo > play-rate ≥ 5% > tagged > similarity). For this query, that means speed-vehicle junk with 'similarity match' reasons.",
+      proposed: "Six real mana rocks, most carrying play-rate reasons ('Played in 52% of Krenko decks'). Same UI, same reason priority — only the ranking underneath changed."
+    }
+  };
+
+  // ---- state ------------------------------------------------------------
+  var mode = "today";
+  var selected = null;
+  document.body.dataset.mode = mode;
+
+  var tbody = document.getElementById("tbody");
+  var chips = document.getElementById("chips");
+  var detail = document.getElementById("detail");
+  var exampleSub = document.getElementById("example-sub");
+
+  function finalScore(c) {
+    if (mode === "today") return c.inPoolToday ? 0.6 * c.cos + 0.4 * c.syn : null;
+    return 0.6 * c.rr + 0.4 * c.syn;
+  }
+
+  function render() {
+    document.body.dataset.mode = mode;
+    document.getElementById("btn-today").classList.toggle("on", mode === "today");
+    document.getElementById("btn-proposed").classList.toggle("on", mode === "proposed");
+    document.getElementById("btn-today").setAttribute("aria-selected", mode === "today");
+    document.getElementById("btn-proposed").setAttribute("aria-selected", mode === "proposed");
+
+    document.getElementById("pool-stat").textContent = mode === "today" ? "pool: 18" : "pool: ~50";
+    document.getElementById("rr-stat").textContent = mode === "today" ? "not present" : "1 LLM call · ~1–2s";
+    document.getElementById("blend-stat").textContent =
+      mode === "today" ? "0.6·cosine + 0.4·synergy" : "0.6·rerank + 0.4·synergy";
+
+    exampleSub.innerHTML = mode === "today"
+      ? "Today, cosine similarity latches onto speed/momentum vocabulary. The five junk cards below are <strong>real top hits from our live index</strong> — and the actual ramp cards never even make the 18-card pool."
+      : "With recall widened to ~50, the ramp cards enter the pool; the re-ranker reads each card's text against the query and collapses the junk to ~0.1 while real rocks score ~0.9+. Synergy then orders the survivors by what Krenko players actually run.";
+
+    // score + sort
+    var rows = CANDS.map(function (c) { return { c: c, f: finalScore(c) }; });
+    rows.sort(function (a, b) {
+      if (a.f === null && b.f === null) return b.c.cos - a.c.cos;
+      if (a.f === null) return 1;
+      if (b.f === null) return -1;
+      return b.f - a.f;
+    });
+    var eligible = rows.filter(function (r) { return r.f !== null; });
+    var topSet = new Set(eligible.slice(0, 6).map(function (r) { return r.c.name; }));
+
+    tbody.innerHTML = "";
+    rows.forEach(function (r) {
+      var c = r.c, tr = document.createElement("tr");
+      var gone = r.f === null;
+      var picked = topSet.has(c.name);
+      if (!picked) tr.className = "cut";
+
+      var verdict;
+      if (gone) verdict = '<span class="verdict gone">not retrieved</span>';
+      else if (picked) verdict = '<span class="verdict in">suggested</span>';
+      else verdict = '<span class="verdict out">cut</span>';
+
+      var rrCell = mode === "today"
+        ? '<td class="num rr disabled">—</td>'
+        : '<td class="num rr">' + c.rr.toFixed(2) + "</td>";
+
+      tr.innerHTML =
+        '<td><span class="cardname">' + c.name + '</span><span class="why">' + c.why + "</span></td>" +
+        '<td class="num">' + c.cos.toFixed(3) + "</td>" +
+        rrCell +
+        '<td class="num">' + (c.syn > 0 ? c.syn.toFixed(2) : "0") + "</td>" +
+        '<td class="num"><strong>' + (gone ? "—" : r.f.toFixed(3)) + "</strong></td>" +
+        "<td>" + verdict + "</td>";
+      tbody.appendChild(tr);
+    });
+
+    chips.innerHTML = "";
+    eligible.slice(0, 6).forEach(function (r) {
+      var d = document.createElement("div");
+      d.className = "chip " + (r.c.junk ? "junkpick" : "goodpick");
+      d.textContent = r.c.name;
+      chips.appendChild(d);
+    });
+
+    if (selected) showDetail(selected);
+  }
+
+  function showDetail(stage) {
+    selected = stage;
+    var d = DETAILS[stage];
+    if (!d) return;
+    detail.innerHTML = "<h4>" + d.t + "</h4><p>" + (mode === "today" ? d.today : d.proposed) + "</p>";
+    document.querySelectorAll(".stage").forEach(function (el) {
+      el.classList.toggle("selected", el.dataset.stage === stage);
+    });
+  }
+
+  document.getElementById("btn-today").addEventListener("click", function () { mode = "today"; render(); });
+  document.getElementById("btn-proposed").addEventListener("click", function () { mode = "proposed"; render(); });
+
+  document.querySelectorAll(".stage").forEach(function (el) {
+    el.addEventListener("click", function () { showDetail(el.dataset.stage); });
+    el.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); showDetail(el.dataset.stage); }
+    });
+  });
+
+  render();
+})();
+</script>

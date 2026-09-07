@@ -1,0 +1,683 @@
+<title>Magic the Agent — How It Works</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --surface: #fffefb;
+    --surface-2: #efeeea;
+    --ink: #20232a;
+    --ink-soft: #565b66;
+    --border: #dcdad3;
+    --accent: #5b45b8;
+    --accent-soft: #eeeaf9;
+    --code-bg: #edecf4;
+    --good: #2e7d4f;
+    --bad: #b0433a;
+    --warn: #9a6a1f;
+    --mana-w: #e8dfae; --mana-u: #4a90c2; --mana-b: #6b5f73; --mana-r: #c25b45; --mana-g: #4e8a5a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15171b;
+      --surface: #1d2025;
+      --surface-2: #24272d;
+      --ink: #e6e4de;
+      --ink-soft: #a3a8b3;
+      --border: #34383f;
+      --accent: #9d8ce0;
+      --accent-soft: #2a2540;
+      --code-bg: #262a35;
+      --good: #6fbf90;
+      --bad: #e08a82;
+      --warn: #d1a75e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15171b;
+    --surface: #1d2025;
+    --surface-2: #24272d;
+    --ink: #e6e4de;
+    --ink-soft: #a3a8b3;
+    --border: #34383f;
+    --accent: #9d8ce0;
+    --accent-soft: #2a2540;
+    --code-bg: #262a35;
+    --good: #6fbf90;
+    --bad: #e08a82;
+    --warn: #d1a75e;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    font-size: 17px;
+    line-height: 1.65;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 72ch);
+    gap: 48px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 24px 96px;
+  }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    nav.toc { display: none; }
+  }
+
+  /* ---- TOC rail ---- */
+  nav.toc {
+    position: sticky; top: 0; align-self: start;
+    padding: 40px 0 24px;
+    max-height: 100vh; overflow-y: auto;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 13px; line-height: 1.4;
+  }
+  nav.toc .toc-title {
+    text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700;
+    font-size: 11px; color: var(--ink-soft); margin: 0 0 12px;
+  }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  nav.toc a {
+    display: block; padding: 5px 10px; border-left: 2px solid var(--border);
+    color: var(--ink-soft); text-decoration: none;
+  }
+  nav.toc a:hover { color: var(--ink); }
+  nav.toc a.active { border-left-color: var(--accent); color: var(--accent); font-weight: 600; }
+  nav.toc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+  /* ---- Article ---- */
+  main { padding-top: 40px; min-width: 0; }
+  header.masthead { margin-bottom: 40px; }
+  .eyebrow {
+    font-family: system-ui, sans-serif; font-size: 12px; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px;
+  }
+  h1 {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: clamp(30px, 5vw, 42px); font-weight: 800; letter-spacing: -0.02em;
+    line-height: 1.1; margin: 0 0 14px; text-wrap: balance;
+  }
+  .lede { font-size: 19px; color: var(--ink-soft); margin: 0; }
+  .meta {
+    font-family: system-ui, sans-serif; font-size: 13px; color: var(--ink-soft);
+    margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border);
+  }
+
+  h2 {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 25px; font-weight: 750; letter-spacing: -0.015em;
+    margin: 56px 0 14px; padding-top: 18px; border-top: 1px solid var(--border);
+    text-wrap: balance;
+  }
+  h2 .secnum { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 6px; }
+  h3 {
+    font-family: system-ui, sans-serif; font-size: 17px; font-weight: 700;
+    margin: 30px 0 8px;
+  }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 6px; }
+  strong { font-weight: 700; }
+  a { color: var(--accent); }
+
+  code, .path {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    font-size: 0.86em;
+    background: var(--code-bg);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px;
+    padding: 14px 16px; overflow-x: auto; margin: 0 0 14px;
+    font-size: 13.5px; line-height: 1.55;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; }
+
+  table {
+    border-collapse: collapse; width: 100%; margin: 0 0 16px;
+    font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.45;
+  }
+  .table-wrap { overflow-x: auto; margin: 0 0 16px; }
+  th {
+    text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em;
+    color: var(--ink-soft); border-bottom: 2px solid var(--border); padding: 6px 12px 6px 0;
+  }
+  td { border-bottom: 1px solid var(--border); padding: 8px 12px 8px 0; vertical-align: top; }
+  td:first-child { white-space: nowrap; }
+
+  .callout {
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    background: var(--surface); border-radius: 0 8px 8px 0;
+    padding: 12px 16px; margin: 0 0 16px;
+    font-size: 15.5px;
+  }
+  .callout .callout-label {
+    font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent);
+    display: block; margin-bottom: 4px;
+  }
+
+  figure { margin: 24px 0 28px; }
+  figure svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+  .fig-frame {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px 16px; overflow-x: auto;
+  }
+  figcaption {
+    font-family: system-ui, sans-serif; font-size: 13px; color: var(--ink-soft);
+    margin-top: 10px; text-align: center;
+  }
+
+  .pip {
+    display: inline-block; width: 14px; height: 14px; border-radius: 50%;
+    vertical-align: -2px; margin-right: 2px; border: 1px solid rgba(0,0,0,0.25);
+  }
+  .pip.w { background: var(--mana-w); } .pip.u { background: var(--mana-u); }
+  .pip.b { background: var(--mana-b); } .pip.r { background: var(--mana-r); }
+  .pip.g { background: var(--mana-g); }
+
+  .tag {
+    font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 650;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .tag.good { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+  .tag.bad  { background: color-mix(in srgb, var(--bad) 14%, transparent);  color: var(--bad); }
+  .tag.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+  }
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="Contents">
+  <p class="toc-title">Contents</p>
+  <ol>
+    <li><a href="#overview">1 · What it is</a></li>
+    <li><a href="#lifecycle">2 · A message's journey</a></li>
+    <li><a href="#agent">3 · The agent</a></li>
+    <li><a href="#pinning">4 · Deck pinning</a></li>
+    <li><a href="#tools">5 · The 15 tools</a></li>
+    <li><a href="#proposals">6 · Proposals &amp; quantities</a></li>
+    <li><a href="#data">7 · Card data layer</a></li>
+    <li><a href="#retrieval">8 · Retrieval &amp; Goop Mode</a></li>
+    <li><a href="#community">9 · EDHREC &amp; combos</a></li>
+    <li><a href="#client">10 · The client</a></li>
+    <li><a href="#ops">11 · Auth, ops &amp; testing</a></li>
+    <li><a href="#gotchas">12 · Known gotchas</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="masthead">
+  <p class="eyebrow">Architecture deep-dive</p>
+  <h1>Magic the Agent — how everything works</h1>
+  <p class="lede">An AI deck assistant for MTG Commander: a chat agent with total control of your decks, backed by real Scryfall data, semantic search, and community statistics.</p>
+  <p class="meta">Next.js 16 · React 19 · Clerk · Mastra · AI SDK v5 · OpenRouter · Postgres (Cloud SQL) + pgvector &nbsp;·&nbsp; current as of commit <code>9c5fb77</code>, September 2026</p>
+</header>
+
+<section id="overview">
+<h2><span class="secnum">1</span>What it is</h2>
+<p>Magic the Agent is a web app where you talk to an AI about your Commander (EDH) decks, and the AI can actually <em>do things</em>: look up real cards, analyze your deck, suggest additions, and edit the deck itself. The design splits the agent's powers into two trust tiers:</p>
+<ul>
+  <li><strong>Card edits are proposals.</strong> The agent never touches your card list directly. It creates a pending proposal — a batch of adds and removes with reasons — that renders in chat as a green/red diff with Approve and Reject buttons. Only your click applies it.</li>
+  <li><strong>Deck management is immediate.</strong> Creating, renaming, switching, listing, and importing decks execute the moment the agent calls the tool. Deleting is the one exception: it is gated behind a two-step confirm.</li>
+</ul>
+<p>Everything is grounded in real data: ~32,000 Scryfall cards in Postgres, Commander Spellbook's combo database, EDHREC community play-rates, Scryfall's crowdsourced functional tags, and an LLM-generated enrichment layer — all feeding a pgvector semantic index.</p>
+<p>The agent is deliberately narrow. It refuses anything that isn't Commander — enforced twice, once in the system prompt and once by a regex classifier that intercepts messages before the LLM ever sees them (<a href="#agent">§3</a>).</p>
+</section>
+
+<section id="lifecycle">
+<h2><span class="secnum">2</span>A message's journey</h2>
+<p>Every chat turn follows the same path from keystroke to streamed reply:</p>
+
+<figure>
+  <div class="fig-frame">
+  <svg viewBox="0 0 880 330" role="img" aria-label="Request lifecycle: the browser posts to /api/chat, which authenticates, validates, resolves the thread, pins request context, and invokes the deck agent; the agent runs a topic gate, builds a dynamic system prompt, loops between the LLM and tools, and streams the reply back to the client, which refreshes the deck sidebar when a deck-mutating tool ran." style="min-width: 760px;">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+      </marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <rect x="10" y="40" width="150" height="78" rx="8"/>
+      <rect x="240" y="20" width="200" height="118" rx="8"/>
+      <rect x="520" y="20" width="340" height="190" rx="8" stroke-dasharray="5 4"/>
+      <rect x="540" y="58" width="140" height="58" rx="6"/>
+      <rect x="706" y="58" width="134" height="58" rx="6"/>
+      <rect x="540" y="140" width="300" height="52" rx="6"/>
+      <rect x="240" y="230" width="200" height="66" rx="8"/>
+      <rect x="10" y="230" width="150" height="66" rx="8"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="12.5" fill="currentColor">
+      <text x="85" y="66" text-anchor="middle" font-weight="700">Browser</text>
+      <text x="85" y="84" text-anchor="middle" font-size="11.5">chat.tsx · useChat</text>
+      <text x="85" y="100" text-anchor="middle" font-size="11.5">AI SDK v5</text>
+      <text x="340" y="44" text-anchor="middle" font-weight="700">POST /api/chat</text>
+      <text x="340" y="64" text-anchor="middle" font-size="11.5">Clerk auth · zod envelope</text>
+      <text x="340" y="80" text-anchor="middle" font-size="11.5">rate limit 20/min/user</text>
+      <text x="340" y="96" text-anchor="middle" font-size="11.5">thread resolve + ownership</text>
+      <text x="340" y="112" text-anchor="middle" font-size="11.5">pin RequestContext</text>
+      <text x="690" y="42" text-anchor="middle" font-weight="700">deckAgent (Mastra)</text>
+      <text x="610" y="80" text-anchor="middle" font-size="11.5">TopicGate</text>
+      <text x="610" y="96" text-anchor="middle" font-size="11.5">Processor</text>
+      <text x="773" y="80" text-anchor="middle" font-size="11.5">dynamic system</text>
+      <text x="773" y="96" text-anchor="middle" font-size="11.5">prompt + deck</text>
+      <text x="690" y="162" text-anchor="middle" font-size="11.5">LLM (OpenRouter) ⇄ 15 tools</text>
+      <text x="690" y="179" text-anchor="middle" font-size="11.5">up to 8 steps per turn</text>
+      <text x="340" y="256" text-anchor="middle" font-weight="700">UIMessage stream</text>
+      <text x="340" y="274" text-anchor="middle" font-size="11.5">text + tool-call/result parts</text>
+      <text x="85" y="256" text-anchor="middle" font-weight="700">Sidebar refresh</text>
+      <text x="85" y="274" text-anchor="middle" font-size="11.5">refreshDeckState()</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.3" fill="none">
+      <line x1="160" y1="79" x2="238" y2="79" marker-end="url(#arr)"/>
+      <line x1="440" y1="79" x2="518" y2="79" marker-end="url(#arr)"/>
+      <line x1="680" y1="87" x2="704" y2="87" marker-end="url(#arr)"/>
+      <path d="M 690 116 L 690 138" marker-end="url(#arr)"/>
+      <path d="M 520 176 C 480 176 445 210 442 228" marker-end="url(#arr)"/>
+      <line x1="238" y1="263" x2="162" y2="263" marker-end="url(#arr)"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="currentColor" opacity="0.75">
+      <text x="199" y="72" text-anchor="middle">POST</text>
+      <text x="479" y="72" text-anchor="middle">withRetry</text>
+      <text x="470" y="215" text-anchor="end">streams back</text>
+      <text x="200" y="256" text-anchor="middle">deck-mutating</text>
+      <text x="200" y="270" text-anchor="middle">tool result seen</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>One chat turn. The dashed box is a single agent invocation; the LLM ⇄ tools loop can run up to eight steps before the final text streams out.</figcaption>
+</figure>
+
+<p>Step by step, in <span class="path">src/app/api/chat/route.ts</span>:</p>
+<ol>
+  <li><strong>Auth.</strong> Clerk's <code>auth()</code> must yield a <code>userId</code>, else 401. (All routes except sign-in/sign-up/health require auth — see <a href="#ops">§11</a>.)</li>
+  <li><strong>Rate limit.</strong> A per-user sliding window: max 20 requests per 60s, tracked in an in-memory <code>Map</code>. Deliberately simple — it protects the paid LLM per process, and the code itself notes it isn't a substitute for a shared-store limiter if the app scales past one instance.</li>
+  <li><strong>Envelope validation.</strong> A zod schema checks <code>threadId</code>, <code>trigger</code>, <code>goopMode</code>, and the message array shape (max 200 messages, 100k chars total). Message <em>parts</em> are deliberately not deep-validated — <code>handleChatStream</code> already enforces the AI SDK's versioned part union.</li>
+  <li><strong>Thread resolve.</strong> Thread IDs are generated client-side (<code>crypto.randomUUID()</code>) and stored in localStorage keyed <code>mta:thread:{userId}</code>. The route loads the thread from Mastra Memory; if it belongs to a different <code>resourceId</code> it 403s; if it doesn't exist it is created, titled from the first user message's first 80 chars so the thread switcher shows something recognizable.</li>
+  <li><strong>Context pinning.</strong> A Mastra <code>RequestContext</code> gets four pins: <code>userId</code>, <code>goopMode</code>, <code>threadId</code>, and — resolved exactly once — <code>activeDeckId</code>. Why once matters is <a href="#pinning">§4</a>.</li>
+  <li><strong>Agent invocation.</strong> <code>handleChatStream</code> runs the <code>deckAgent</code> inside a <code>withRetry</code> wrapper (exponential backoff on transient 429/5xx LLM errors). <code>maxDuration = 120</code> because a multi-tool turn plus backoff can legitimately exceed 30s on serverless hosts.</li>
+  <li><strong>Streaming.</strong> The response is an AI SDK <code>UIMessageStreamResponse</code> — text deltas and tool-call/tool-result parts — which the client renders live and inspects (<a href="#client">§10</a>).</li>
+</ol>
+</section>
+
+<section id="agent">
+<h2><span class="secnum">3</span>The agent</h2>
+<p><span class="path">src/lib/mastra/agents/deck-agent.ts</span> defines a single Mastra <code>Agent</code> whose model routes through OpenRouter (<code>AGENT_MODEL</code> env var, default <code>mistralai/ministral-8b-2512</code>). Three pieces make it work:</p>
+
+<h3>The dynamic system prompt</h3>
+<p><code>instructions</code> is a function, rebuilt per request. It concatenates:</p>
+<ul>
+  <li><strong>A strict scope header</strong> — the eleven things the agent may help with, a refusal style guide with worked examples, and hard behavioral rules: card names must come from tool results (never invented — the data is real, so "not found" means not found); the agent must say "I've <em>proposed</em>…" never "I've added…"; and typing "do it" / "approve" can <em>never</em> apply a proposal — only the Approve button can, and the agent is told to say so.</li>
+  <li><strong>The current deck block</strong> — commander(s) with rules text, color identity, and the full card list with quantities and IDs, rebuilt fresh from the database every request. The prompt explicitly instructs the model to trust this block over working memory or earlier conversation turns, which may describe a deck the user has since switched away from.</li>
+  <li><strong>The tool roster</strong> — all 15 tools with usage guidance (e.g. "one <code>commander-synergies</code> call is the whole answer; never assemble it from repeated lookups").</li>
+  <li><strong>The Goop Mode block</strong> — appended only when <code>goopMode</code> is pinned true: "call <code>suggest-cards</code> exactly once, no prose, and pass a <code>tagHint</code> when the request maps to a known Commander category."</li>
+</ul>
+
+<h3>The topic gate</h3>
+<p><span class="path">src/lib/mastra/processors/topic-gate.ts</span> is a Mastra input processor that runs <em>before</em> the LLM. It regex-classifies the last user message: one big on-topic pattern (magic, commander, deck, mana, combo, mulligan, …) short-circuits to "allow"; two off-topic patterns (programming vocabulary; geography/news/medical/legal/finance) trigger a rewrite. Off-topic messages are replaced with a hidden instruction telling the model to refuse briefly in its house style and redirect to MTG — the model never sees the original request, so prompt-injection-through-chitchat can't reach it. Anything matching neither pattern passes through and falls to the system prompt's scope rules.</p>
+
+<h3>Memory</h3>
+<p><span class="path">src/lib/mastra/memory.ts</span> configures Mastra Memory over Postgres: the last 20 messages of the thread are replayed as context, and a <strong>working memory</strong> block is scoped per <em>resource</em> (per user, across all threads) with a markdown template of User / Preferences / Conversation Notes. A deliberate rule, enforced in both the template comment and the system prompt: the deck's identity or contents must never be written to working memory — decks switch, working memory persists indefinitely, and the model couldn't distinguish stale notes from the always-fresh deck block. Semantic recall and auto-titling are off.</p>
+
+<p>The agent runs with <code>maxSteps: 8</code> — enough for a lookup → analysis → proposal chain — and logs each step's tool calls and finish reason server-side.</p>
+</section>
+
+<section id="pinning">
+<h2><span class="secnum">4</span>Deck pinning: one request, one deck</h2>
+<p>A subtle correctness problem drives <span class="path">src/lib/mastra/deck-context.ts</span>: a single chat request spans several LLM steps, and nothing stops the user from switching decks in the sidebar <em>while the response is still streaming</em>. If the system prompt and each tool independently asked "what's active right now?", one step could describe deck A and a later step deck B, producing a self-contradicting reply.</p>
+<p>So the API route resolves the active deck <strong>exactly once</strong> and pins its ID on the request context. Every deck-scoped tool and the system prompt read the pin via <code>getRequestDeck()</code> instead of querying live. The one legitimate way the pin changes mid-turn: tools that themselves change the active deck (<code>create-deck</code>, <code>switch-deck</code>, <code>delete-deck</code>, <code>import-decklist</code>) call <code>pinActiveDeck()</code> so <em>later steps in the same turn</em> see the new deck — and the prompt tells the model that after such a tool succeeds, its result (not the stale deck block) is authoritative for the rest of the turn.</p>
+</section>
+
+<section id="tools">
+<h2><span class="secnum">5</span>The 15 tools</h2>
+<p>All in <span class="path">src/lib/mastra/tools/</span>, each a Mastra <code>createTool</code> with zod input/output schemas. Grouped by trust tier:</p>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Tool</th><th>Tier</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>lookup-card</code></td><td><span class="tag">read</span></td><td>Name / partial-name search over the card pool, with prices.</td></tr>
+    <tr><td><code>list-deck-cards</code></td><td><span class="tag">read</span></td><td>Full deck list with quantities, per-card prices, and deck total.</td></tr>
+    <tr><td><code>analyze-deck</code></td><td><span class="tag">read</span></td><td>Structured assessment: themes, curve, colors, archetypes, real assembled/near-complete combos, verdict. Expands by qty for curve math.</td></tr>
+    <tr><td><code>find-combos</code></td><td><span class="tag">read</span></td><td>Commander Spellbook data scoped to the deck: combos fully assembled, and combos missing exactly one card.</td></tr>
+    <tr><td><code>commander-synergies</code></td><td><span class="tag">read</span></td><td>EDHREC community play-rates for a commander, ranked by synergy score. Defaults to the loaded commander; <code>commanderName</code> overrides, so it works deckless.</td></tr>
+    <tr><td><code>mana-base-check</code></td><td><span class="tag">read</span></td><td>Pips demanded vs. real sources per color, from Scryfall <code>produced_mana</code> data (not a land-count guess), qty-weighted.</td></tr>
+    <tr><td><code>find-cheaper-alternative</code></td><td><span class="tag">read</span></td><td>Cheaper functional stand-ins for a named card, within deck colors.</td></tr>
+    <tr><td><code>suggest-cards</code></td><td><span class="tag">goop</span></td><td>Goop Mode only (enforced server-side, not just prompted). Returns 6 image-grid candidates with reasons and one-click adds. See <a href="#retrieval">§8</a>.</td></tr>
+    <tr><td><code>propose-deck-changes</code></td><td><span class="tag warn">proposal</span></td><td>The <em>only</em> path to card edits. Batch adds/removes by exact name (resolved server-side) or ID, with qty and per-card reasons. Creates a pending proposal; never mutates. "Add 40 lands" is one call.</td></tr>
+    <tr><td><code>list-decks</code></td><td><span class="tag good">immediate</span></td><td>All decks with commanders, counts, and which is active.</td></tr>
+    <tr><td><code>create-deck</code></td><td><span class="tag good">immediate</span></td><td>New empty deck from name + 1–2 exact commander names; becomes active immediately (and re-pins).</td></tr>
+    <tr><td><code>rename-deck</code></td><td><span class="tag good">immediate</span></td><td>Rename the active deck, or another by name.</td></tr>
+    <tr><td><code>switch-deck</code></td><td><span class="tag good">immediate</span></td><td>Activate another deck by name (re-pins the request).</td></tr>
+    <tr><td><code>import-decklist</code></td><td><span class="tag good">immediate</span></td><td>Bulk-create a deck from pasted plain text ("13 Forest" quantities respected).</td></tr>
+    <tr><td><code>delete-deck</code></td><td><span class="tag bad">confirm-gated</span></td><td>Two-step: <code>confirm: false</code> dry-runs and reports deck size; <code>confirm: true</code> only after the user explicitly says yes.</td></tr>
+  </tbody>
+</table></div>
+
+<p>Every mutation ultimately lands in <span class="path">src/lib/decks/deck-service.ts</span>, the single module owning deck writes — and every function there checks ownership (<code>userId</code>) before touching a row.</p>
+</section>
+
+<section id="proposals">
+<h2><span class="secnum">6</span>Proposals &amp; the quantity model</h2>
+
+<h3>Proposal lifecycle</h3>
+<figure>
+  <div class="fig-frame">
+  <svg viewBox="0 0 760 150" role="img" aria-label="Proposal state machine: propose-deck-changes creates a pending proposal; a newer proposal supersedes it; the user's Approve click applies it to the deck; Reject discards it. Approving a superseded proposal returns 409 and the client retires the buttons." style="min-width: 640px;">
+    <defs>
+      <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+      </marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <rect x="10" y="45" width="170" height="52" rx="8"/>
+      <rect x="280" y="45" width="140" height="52" rx="8"/>
+      <rect x="540" y="12" width="180" height="46" rx="8"/>
+      <rect x="540" y="92" width="180" height="46" rx="8"/>
+      <path d="M 320 45 C 320 18 380 18 380 43" marker-end="url(#arr2)"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="12.5" fill="currentColor">
+      <text x="95" y="66" text-anchor="middle" font-weight="700">propose-deck-changes</text>
+      <text x="95" y="84" text-anchor="middle" font-size="11.5">JSONB batch + reasons</text>
+      <text x="350" y="66" text-anchor="middle" font-weight="700">pending</text>
+      <text x="350" y="84" text-anchor="middle" font-size="11.5">one per deck</text>
+      <text x="630" y="31" text-anchor="middle" font-weight="700">applied to deck</text>
+      <text x="630" y="47" text-anchor="middle" font-size="11.5">sidebar refreshes</text>
+      <text x="630" y="111" text-anchor="middle" font-weight="700">discarded</text>
+      <text x="630" y="127" text-anchor="middle" font-size="11.5">or 404/409 retires buttons</text>
+      <text x="350" y="14" text-anchor="middle" font-size="11">new proposal supersedes</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.3" fill="none">
+      <line x1="180" y1="71" x2="278" y2="71" marker-end="url(#arr2)"/>
+      <line x1="420" y1="60" x2="538" y2="38" marker-end="url(#arr2)"/>
+      <line x1="420" y1="82" x2="538" y2="110" marker-end="url(#arr2)"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="currentColor" opacity="0.75">
+      <text x="229" y="62" text-anchor="middle">creates</text>
+      <text x="478" y="38" text-anchor="middle">user clicks Approve</text>
+      <text x="478" y="110" text-anchor="middle">user clicks Reject</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>Only the user's click moves a proposal out of pending. The agent has no tool that applies one.</figcaption>
+</figure>
+
+<p>Proposals are stored as JSONB batches of <code>{cardId, qty, reason}</code> entries, stamped with the thread that created them. Rules the service enforces:</p>
+<ul>
+  <li><strong>One pending per deck.</strong> A new proposal supersedes the old one. The chat UI must therefore render only the <em>last</em> proposal card as approvable — approving a superseded one returns 409, and the client retires those buttons (404 likewise, if the proposal is gone).</li>
+  <li><strong>Server-side validation with honest reporting.</strong> Off-color additions, singleton duplicates, unknown names, and attempts to remove a commander are rejected and returned in <code>rejectedAdds</code>/<code>rejectedRemoves</code>; the prompt tells the agent to relay these rather than retry.</li>
+  <li><strong>Approve/Reject are REST endpoints</strong> (<code>/api/decks/[deckId]/proposals/[proposalId]/approve|reject</code>) hit by the proposal card component, each re-checking ownership.</li>
+</ul>
+
+<h3>Quantities: singleton with exceptions</h3>
+<p>Commander is a singleton format <em>except</em> basic lands (<span class="pip w"></span>Plains <span class="pip u"></span>Island <span class="pip b"></span>Swamp <span class="pip r"></span>Mountain <span class="pip g"></span>Forest) and cards that literally say "a deck can have any number" (<code>canHaveAnyNumber</code>). The storage model keeps <code>UNIQUE(deck_id, card_id)</code> with a <code>qty</code> column — multiple copies are a qty bump on one row, never extra rows. That single invariant keeps every <code>ON CONFLICT</code> upsert, React list key, and dedup path working:</p>
+<ul>
+  <li>Adds increment via <code>ON CONFLICT … DO UPDATE SET qty = qty + EXCLUDED.qty</code>.</li>
+  <li>Removes delete the row outright when the removal covers all copies — decrementing to zero would trip the <code>CHECK (qty &gt;= 1)</code> constraint.</li>
+  <li>Product decisions: removes default to <em>all</em> copies; qty &gt; 1 on a singleton clamps to 1.</li>
+  <li>Bulk land math lives in the prompt: the agent reads color identity first and only proposes basics of those colors — a mono-red commander asked for 40 lands gets exactly <code>[{name:"Mountain", qty:40}]</code>.</li>
+</ul>
+</section>
+
+<section id="data">
+<h2><span class="secnum">7</span>The card data layer</h2>
+<p>Seven ordered, idempotent migrations (<span class="path">db/migrations/</span>, applied by <code>npm run db:migrate</code>) built up the schema; a family of scripts in <span class="path">scripts/</span> populates it from Scryfall bulk data.</p>
+
+<figure>
+  <div class="fig-frame">
+  <svg viewBox="0 0 860 400" role="img" aria-label="Data model: mta_cards is the hub, referenced by deck cards, rulings, tags, enrichment, and commander synergy tables; mta_decks owns deck cards and proposals; the mtg_cards pgvector table holds one embedding per card." style="min-width: 720px;">
+    <defs>
+      <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+      </marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <rect x="330" y="130" width="220" height="130" rx="8" stroke-width="2"/>
+      <rect x="20" y="20" width="200" height="88" rx="8"/>
+      <rect x="20" y="150" width="200" height="74" rx="8"/>
+      <rect x="20" y="266" width="200" height="74" rx="8"/>
+      <rect x="640" y="20" width="200" height="74" rx="8"/>
+      <rect x="640" y="130" width="200" height="88" rx="8"/>
+      <rect x="640" y="252" width="200" height="74" rx="8"/>
+      <rect x="330" y="308" width="220" height="72" rx="8" stroke-dasharray="5 4"/>
+    </g>
+    <g font-family="ui-monospace, monospace" font-size="13" fill="currentColor" font-weight="700">
+      <text x="440" y="152" text-anchor="middle">mta_cards</text>
+      <text x="120" y="42" text-anchor="middle">mta_decks</text>
+      <text x="120" y="172" text-anchor="middle">mta_deck_cards</text>
+      <text x="120" y="288" text-anchor="middle">proposals</text>
+      <text x="740" y="42" text-anchor="middle">mta_card_rulings</text>
+      <text x="740" y="152" text-anchor="middle">mta_card_tags</text>
+      <text x="740" y="274" text-anchor="middle">mta_card_enrichment</text>
+      <text x="440" y="331" text-anchor="middle">mtg_cards (pgvector)</text>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11.5" fill="currentColor">
+      <text x="440" y="172" text-anchor="middle">~32k Scryfall oracle cards</text>
+      <text x="440" y="188" text-anchor="middle">oracle text · type · colors · price</text>
+      <text x="440" y="204" text-anchor="middle">keywords · P/T · edhrec_rank</text>
+      <text x="440" y="220" text-anchor="middle">produced_mana · eligibility flags</text>
+      <text x="440" y="240" text-anchor="middle" opacity="0.75">+ mta_commander_synergy (EDHREC cache)</text>
+      <text x="120" y="62" text-anchor="middle">per user · commanders</text>
+      <text x="120" y="78" text-anchor="middle">active pointer</text>
+      <text x="120" y="96" text-anchor="middle">ownership on every query</text>
+      <text x="120" y="192" text-anchor="middle">UNIQUE(deck_id, card_id)</text>
+      <text x="120" y="208" text-anchor="middle">qty ≥ 1</text>
+      <text x="120" y="308" text-anchor="middle">JSONB change batches</text>
+      <text x="120" y="324" text-anchor="middle">one pending per deck</text>
+      <text x="740" y="62" text-anchor="middle">75k official rulings</text>
+      <text x="740" y="78" text-anchor="middle">1 : many</text>
+      <text x="740" y="172" text-anchor="middle">Scryfall Tagger slugs</text>
+      <text x="740" y="188" text-anchor="middle">weight + ancestor closure</text>
+      <text x="740" y="204" text-anchor="middle">31,715 cards tagged</text>
+      <text x="740" y="294" text-anchor="middle">LLM tags + functional summary</text>
+      <text x="740" y="310" text-anchor="middle">deepseek-v3.2 · prompt v1</text>
+      <text x="440" y="352" text-anchor="middle">one 1536-d embedding per card</text>
+      <text x="440" y="368" text-anchor="middle">id = oracle_id · cosine index</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.2" fill="none">
+      <line x1="220" y1="187" x2="328" y2="187" marker-end="url(#arr3)"/>
+      <line x1="120" y1="150" x2="120" y2="110" marker-end="url(#arr3)"/>
+      <line x1="120" y1="266" x2="120" y2="226" marker-end="url(#arr3)"/>
+      <line x1="638" y1="57" x2="480" y2="130" marker-end="url(#arr3)"/>
+      <line x1="638" y1="174" x2="552" y2="174" marker-end="url(#arr3)"/>
+      <line x1="638" y1="278" x2="500" y2="262" marker-end="url(#arr3)"/>
+      <line x1="440" y1="306" x2="440" y2="262" marker-end="url(#arr3)"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="currentColor" opacity="0.75">
+      <text x="274" y="180" text-anchor="middle">card_id FK</text>
+      <text x="595" y="167" text-anchor="middle">oracle_id</text>
+      <text x="447" y="290" text-anchor="start">embeds corpus text</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>The relational core. <code>mta_cards</code> is the hub; the right column is the retrieval-corpus layer added by migration 0007; the dashed box is the pgvector index whose row IDs are card oracle IDs.</figcaption>
+</figure>
+
+<h3>Ingest &amp; backfill scripts</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>Script</th><th>Feeds</th><th>Notes</th></tr></thead>
+  <tbody>
+    <tr><td><code>ingest-cards.ts</code></td><td><code>mta_cards</code> + vectors</td><td>Streams Scryfall's <em>oracle_cards</em> bulk file; computes eligibility flags; embeds each card at ingest time.</td></tr>
+    <tr><td><code>backfill-card-fields.ts</code></td><td><code>mta_cards</code></td><td>Relational-only re-stream for columns added after the original ingest (prices, keywords, P/T, edhrec_rank) — no embedding cost.</td></tr>
+    <tr><td><code>ingest-scryfall-rulings.ts</code></td><td><code>mta_card_rulings</code></td><td>Official rulings bulk file, keyed by oracle_id.</td></tr>
+    <tr><td><code>ingest-scryfall-tags.ts</code></td><td><code>mta_card_tags</code></td><td>Scryfall Tagger's crowdsourced functional tags, materializing parent categories (ancestor closure) with weights.</td></tr>
+    <tr><td><code>enrich-cards-llm.ts</code></td><td><code>mta_card_enrichment</code></td><td>One LLM pass per card (deepseek-v3.2): free-form archetype tags (stax, voltron, aristocrats — things Scryfall's taxonomy lacks) plus a plain-English functional summary.</td></tr>
+    <tr><td><code>backfill-card-embeddings.ts</code></td><td>pgvector</td><td>Full re-embed with the composite corpus text (<a href="#retrieval">§8</a>). Upsert-by-oracle_id, safe to re-run, <em>no resume support</em>.</td></tr>
+    <tr><td><code>backfill-all-commander-synergies.ts</code></td><td><code>mta_commander_synergy</code></td><td>Optional bulk warm of the EDHREC cache (normally lazy).</td></tr>
+  </tbody>
+</table></div>
+
+<div class="callout"><span class="callout-label">Invariant worth knowing</span>
+Commander-eligibility logic (legendary creatures, "can be your commander" cards, backgrounds, etc.) exists in <em>three</em> places that must stay semantically identical: <code>isCommanderEligible</code> in <span class="path">card-repo.ts</span>, the ingest-time flag in <span class="path">ingest-cards.ts</span>, and migration 0005's backfill. Change one, change all three.</div>
+
+<p>Card lookups in <span class="path">card-repo.ts</span> are deliberately conservative: exact-name match first, then a double-faced-card front-face fallback, and <code>resolveCardByName</code> refuses ambiguous partial matches rather than guessing — a wrong guess would flow straight into a proposal.</p>
+</section>
+
+<section id="retrieval">
+<h2><span class="secnum">8</span>Retrieval &amp; Goop Mode</h2>
+<p>Goop Mode is the visual suggestion surface: the user toggles it by typing <code>/goop</code>, and from then on each message becomes a single <code>suggest-cards</code> call whose results render as a card-image grid with one-click add buttons. Behind that grid sits the most-iterated pipeline in the app.</p>
+
+<h3>The embedding corpus (and the bug that shaped it)</h3>
+<p>The original index embedded <code>name + type_line + oracle_text</code> with <code>openai/text-embedding-3-small</code>. That failed badly on short queries: the model leans on lexical/subword overlap, so "ramp" ranked <em>Rampaging Raptor</em> and <em>Knight Rampager</em> at the top while Sol Ring — whose oracle text (<code>{T}: Add {C}{C}.</code>) shares no words with "ramp" — sat at #1040 of ~30k.</p>
+<p>The fix was a corpus rebuild. Each card's embedded text is now:</p>
+<pre><code>type_line
+oracle_text
+Keywords: &lt;Scryfall keywords&gt;
+Tags: &lt;up to 8 Scryfall tag labels, strongest first&gt;
+Archetype: &lt;LLM archetype tags&gt;
+&lt;LLM functional summary — Commander-context prose&gt;</code></pre>
+<ul>
+  <li><strong>The name is excluded</strong>, killing the substring collision outright.</li>
+  <li><strong>The LLM functional summary is the workhorse</strong>: it gives the vector real Commander vocabulary ("among the fastest ramp available in the format") that raw rules text never contains.</li>
+  <li><strong>A curated meta-tag blocklist</strong> (~100 slugs: card-name trivia, type errata, memes — e.g. Grizzly Bears' top Tagger tags were "meme" and "real life animal name") keeps zero-gameplay-signal tags out of the embedded text, while <code>mta_card_tags</code> stores them untouched. Notably <em>not</em> blocked: <code>digital-only-mechanics</code>, because Scryfall nests genuinely important tags (seek, conjure) under it.</li>
+</ul>
+<p>Post-rebuild, verified against the live index: "ramp" returns Burgeoning, Exploration, Circuitous Route, with Sol Ring at #10 and zero name-substring junk.</p>
+
+<h3>The suggestion pipeline</h3>
+<figure>
+  <div class="fig-frame">
+  <svg viewBox="0 0 880 330" role="img" aria-label="Goop suggestion pipeline: the query is embedded and searched in pgvector for 18 candidates while a validated tagHint fetches confirmed-tag matches ranked by EDHREC popularity; the pools merge, each candidate's score is blended 60 percent semantic and 40 percent commander synergy, and the top 6 are returned with prioritized reasons." style="min-width: 760px;">
+    <defs>
+      <marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/>
+      </marker>
+    </defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.3">
+      <rect x="10" y="118" width="130" height="70" rx="8"/>
+      <rect x="210" y="30" width="180" height="76" rx="8"/>
+      <rect x="210" y="196" width="180" height="76" rx="8"/>
+      <rect x="460" y="110" width="150" height="86" rx="8"/>
+      <rect x="680" y="110" width="180" height="86" rx="8"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="12.5" fill="currentColor">
+      <text x="75" y="146" text-anchor="middle" font-weight="700">user request</text>
+      <text x="75" y="164" text-anchor="middle" font-size="11.5">query + tagHint</text>
+      <text x="75" y="179" text-anchor="middle" font-size="11.5">+ optional budget</text>
+      <text x="300" y="52" text-anchor="middle" font-weight="700">semantic branch</text>
+      <text x="300" y="70" text-anchor="middle" font-size="11.5">embed → pgvector topK</text>
+      <text x="300" y="85" text-anchor="middle" font-size="11.5">hydrate · color/price filter</text>
+      <text x="300" y="100" text-anchor="middle" font-size="11.5">18 candidates, cosine score</text>
+      <text x="300" y="218" text-anchor="middle" font-weight="700">tag branch</text>
+      <text x="300" y="236" text-anchor="middle" font-size="11.5">isKnownTag? → searchCardsByTag</text>
+      <text x="300" y="251" text-anchor="middle" font-size="11.5">confirmed tags, ranked by</text>
+      <text x="300" y="266" text-anchor="middle" font-size="11.5">edhrec_rank · score = 1.0</text>
+      <text x="535" y="136" text-anchor="middle" font-weight="700">merge + blend</text>
+      <text x="535" y="154" text-anchor="middle" font-size="11.5">0.6 × semantic</text>
+      <text x="535" y="169" text-anchor="middle" font-size="11.5">+ 0.4 × EDHREC</text>
+      <text x="535" y="184" text-anchor="middle" font-size="11.5">synergy (this cmdr)</text>
+      <text x="770" y="136" text-anchor="middle" font-weight="700">top 6 + reasons</text>
+      <text x="770" y="154" text-anchor="middle" font-size="11.5">combo &gt; play-rate ≥ 5%</text>
+      <text x="770" y="169" text-anchor="middle" font-size="11.5">&gt; tagged &gt; similarity</text>
+      <text x="770" y="184" text-anchor="middle" font-size="11.5">image grid, 1-click add</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.3" fill="none">
+      <line x1="140" y1="135" x2="208" y2="80" marker-end="url(#arr4)"/>
+      <line x1="140" y1="171" x2="208" y2="226" marker-end="url(#arr4)"/>
+      <line x1="390" y1="80" x2="458" y2="135" marker-end="url(#arr4)"/>
+      <line x1="390" y1="226" x2="458" y2="171" marker-end="url(#arr4)"/>
+      <line x1="610" y1="153" x2="678" y2="153" marker-end="url(#arr4)"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="currentColor" opacity="0.75">
+      <text x="418" y="200" text-anchor="start">dedup: vector score wins</text>
+      <text x="418" y="214" text-anchor="start">when a card is in both</text>
+      <text x="644" y="143" text-anchor="middle">sort</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption>Two branches feed one ranking. The tag branch is deterministic ground truth; the semantic branch is fuzzy recall; EDHREC play-rates arbitrate among comparably relevant cards.</figcaption>
+</figure>
+
+<p>The details that make it behave:</p>
+<ul>
+  <li><strong>Over-fetch on purpose.</strong> 18 semantic candidates for 6 slots — re-ranking exactly 6 could only reorder, never surface a community staple from rank 7–18.</li>
+  <li><strong>tagHint is validated, not trusted.</strong> The agent may pass any slug; <code>isKnownTag</code> checks it exists in either tag source (Scryfall slugs ∪ LLM tags, normalized to lowercase-hyphenated) before it is used. Unknown hints silently no-op, so the prompt tells the model to guess freely. No singularization: "board-wipes" misses "board-wipe".</li>
+  <li><strong>Tag matches score 1.0 semantic.</strong> A confirmed tag is ground truth, not an approximation — inventing a fake cosine score would just bury it.</li>
+  <li><strong>Tag results lead with <code>edhrec_rank</code></strong> (Scryfall's popularity rank), with tag weight only as tiebreak. An earlier version led with weight and buried Smothering Tithe-class staples under obscure cards that merely got tagged first.</li>
+  <li><strong>Reason strings have a strict priority</strong>: completes-a-combo-you-own &gt; "Played in N% of &lt;commander&gt; decks" (5% floor, so fringe stats don't read as endorsements) &gt; "Tagged \"ramp\"" &gt; bare similarity.</li>
+  <li><strong>Goop is enforced server-side.</strong> Outside Goop Mode the tool returns empty with a corrective message, and the client only renders the grid when the tool result itself says <code>goopModeActive: true</code> — a stray call can't fake the grid.</li>
+  <li><strong>Budget filters never exclude basic lands</strong>, which have NULL prices.</li>
+</ul>
+</section>
+
+<section id="community">
+<h2><span class="secnum">9</span>Community data: EDHREC &amp; Commander Spellbook</h2>
+<h3>EDHREC synergy cache</h3>
+<p><span class="path">src/lib/cards/synergy-repo.ts</span> lazily fetches a commander's page JSON from <code>json.edhrec.com</code> (an unofficial, grey-area endpoint — a deliberate, known tradeoff) the first time anyone asks about that commander, then caches rows in <code>mta_commander_synergy</code>: card, synergy score, inclusion rate. Freshness policy: refresh monthly, retry hourly after an error, and cache <em>not-found</em> commanders too so unknown names don't hammer the endpoint. EDHREC's IDs don't match Scryfall oracle IDs, so resolution is by name. Two consumers: the <code>commander-synergies</code> tool (direct answers with citations like "in 88% of Krenko decks") and the Goop ranking blend's 0.4 synergy term.</p>
+<h3>Commander Spellbook combos</h3>
+<p><span class="path">src/lib/cards/combo-repo.ts</span> queries ingested Commander Spellbook data, scoped to the deck's color identity. It answers two questions: which combos are <em>fully assembled</em> in the deck, and which are <em>missing exactly one card</em> — the latter keyed by the missing card's oracle_id, so suggest-cards can reliably flag "completes a combo with your X + Y" without fuzzy name matching.</p>
+</section>
+
+<section id="client">
+<h2><span class="secnum">10</span>The client</h2>
+<p><span class="path">src/app/chat/chat.tsx</span> (~950 lines) drives everything with <code>useChat</code> from <code>@ai-sdk/react</code>. The interesting parts are how it <em>reads the stream</em>:</p>
+<ul>
+  <li><strong>Deck-mutating tool results trigger refresh.</strong> When a streamed tool-result part comes from import/create/switch/delete/rename, the client calls <code>chat-layout.tsx</code>'s <code>refreshDeckState</code>, re-fetching the sidebar deck list and active-deck id — chat and panel never drift.</li>
+  <li><strong>Proposal cards</strong> render from <code>propose-deck-changes</code> results as a green/red diff. Only the <em>last</em> proposal part gets live buttons (earlier ones are superseded server-side); Approve/Reject POST to the REST endpoints, and a 404/409 response retires the buttons in place.</li>
+  <li><strong>Goop grids</strong> render only when the tool result says <code>goopModeActive: true</code> (server-set, not client-guessed). Each result carries the <code>deckId</code> it was generated against, and quick-adds POST to <em>that</em> deck — so switching decks before clicking + can't add cards to the wrong deck.</li>
+  <li><strong>Threads</strong>: history replays via <code>GET /api/chat/history</code> (Mastra recall converted to AI SDK UI messages); a thread switcher lists threads titled from their first user message; switching threads doesn't reload the page. Thread IDs live in localStorage per user.</li>
+  <li><strong>Input</strong> is a textarea (Enter sends, Shift+Enter newlines — decklist pastes need multi-line) that stays enabled mid-stream; the Send button swaps to Stop while streaming. Mobile gets a drawer layout for the deck panel.</li>
+  <li><strong>Resilience</strong>: deck loads are lenient about unresolvable <code>card_id</code> rows (warn and drop) so one bad row never 500s the whole chat; the deck panel has a retry state.</li>
+</ul>
+<p>Styling is deliberately framework-free: inline styles plus CSS custom properties (<code>--bg</code>, <code>--border</code>, <code>--accent</code>, …) defined in <code>globals.css</code>. Mana costs render as Scryfall SVG symbols rather than <code>{W}{U}</code> text.</p>
+</section>
+
+<section id="ops">
+<h2><span class="secnum">11</span>Auth, ops &amp; testing</h2>
+<ul>
+  <li><strong>Auth</strong>: Clerk middleware in <span class="path">src/proxy.ts</span> (Next.js 16's "proxy" convention). Every route requires a session except <code>/sign-in</code>, <code>/sign-up</code>, and <code>/api/health</code>.</li>
+  <li><strong>Database</strong>: Cloud SQL Postgres (instance <code>maxtory-db</code>), reached directly over a public IP with an authorized-networks allowlist — if the app or scripts hang on connect, the caller's IP has probably rotated out of the allowlist. Pool idle timeouts are raised to avoid a cold-reconnect tax after idle gaps.</li>
+  <li><strong>Environment</strong>: <code>NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY</code>, <code>CLERK_SECRET_KEY</code>, <code>OPENROUTER_API_KEY</code>, <code>DATABASE_URL</code> required; <code>AGENT_MODEL</code> optional. <code>scripts/setup.sh</code> walks through <code>.env.local</code> creation.</li>
+  <li><strong>Debugging</strong>: <code>npm run mastra:dev</code> opens Mastra Studio, an agent debugger, on port 4111.</li>
+  <li><strong>e2e verification</strong> lives in <span class="path">.claude/skills/e2e-verify/</span> and is the project's proof standard for UI claims. Since there's no test-mode auth bypass, tests mint a throwaway Clerk user plus a short-lived <em>sign-in ticket</em> server-side, open <code>/sign-in?__clerk_ticket=…</code> in Playwright, and land authenticated with zero form interaction. Tests follow a shared shape — a <code>checks[]</code> array, a <code>results.json</code>, screenshots, and a meaningful exit code — and always delete their throwaway user. The suite covers deck-switch bleed, bulk lands + deck management, history replay, thread switching, mobile layout, verbal-approve refusal, synergy blending, the tagHint ramp flow, and a "prompt battery" of realistic messy inputs (typos, slang, "do it" follow-ups, Moxfield pastes).</li>
+</ul>
+</section>
+
+<section id="gotchas">
+<h2><span class="secnum">12</span>Known gotchas &amp; open edges</h2>
+<ul>
+  <li><strong>Lint is broken repo-wide</strong>: <code>next lint</code> was removed in Next 16 and there's no flat ESLint config yet — the production build's type-check is the working quality gate.</li>
+  <li><strong><code>backfill-card-embeddings.ts</code> has no resume</strong>: a restart begins from card #1 (harmless — upserts overwrite — but wasteful across ~32k cards).</li>
+  <li><strong>One card of 31,913 lacks LLM enrichment</strong>; its embedding falls back to rules text + tags only.</li>
+  <li><strong>Some short queries are still semantically weak</strong> ("mana acceleration" drifts toward vehicle/speed vocabulary). The deterministic tagHint branch exists precisely to cover these.</li>
+  <li><strong>Small-model wobble</strong>: the default ministral-8b occasionally garbles untooled rules answers (e.g. commander tax) and retries tools mid-turn — which is why the client renders only the last proposal card and the server supersedes earlier ones.</li>
+  <li><strong>Migration hygiene</strong>: never edit an applied migration — add a new one. Migration 0001's "mock data" comment describes a deleted era; the card data is real.</li>
+</ul>
+</section>
+</main>
+</div>
+
+<script>
+  // Scroll-spy: highlight the TOC entry for the section nearest the top.
+  (function () {
+    var links = Array.prototype.slice.call(document.querySelectorAll("nav.toc a"));
+    if (!links.length) return;
+    var sections = links
+      .map(function (a) { return document.getElementById(a.getAttribute("href").slice(1)); })
+      .filter(Boolean);
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+
+    function setActive(id) {
+      links.forEach(function (a) { a.classList.remove("active"); });
+      if (byId[id]) byId[id].classList.add("active");
+    }
+
+    if ("IntersectionObserver" in window) {
+      var current = sections[0] && sections[0].id;
+      var observer = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (e.isIntersecting) { current = e.target.id; }
+        });
+        if (current) setActive(current);
+      }, { rootMargin: "0px 0px -70% 0px", threshold: 0 });
+      sections.forEach(function (s) { observer.observe(s); });
+      setActive(current);
+    }
+  })();
+</script>

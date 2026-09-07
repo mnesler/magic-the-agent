@@ -12,6 +12,28 @@ import { DeckProposalCard, type DeckProposalOutput } from "@/components/deck-pro
 
 const THREAD_KEY_PREFIX = "mta:thread:";
 const GOOP_KEY_PREFIX = "mta:goop:";
+// Budget for the trailing message window each send carries to the API (see
+// prepareSendMessagesRequest below). A fixed message COUNT is not safe:
+// one assistant message can hold several ~8k tool results (e.g. ministral
+// retrying listDeckCards three times in a turn), so a handful of messages
+// can exceed the route's 100k-char cap on their own. Budget by size
+// instead, leaving generous headroom under the cap. Always keep at least 2
+// messages so a regenerate carries both the assistant message being redone
+// and the user message that prompted it.
+const SEND_TAIL_MAX_CHARS = 60_000;
+const SEND_TAIL_MIN_MESSAGES = 2;
+
+function sendTail(messages: UIMessage[]): UIMessage[] {
+  const tail: UIMessage[] = [];
+  let total = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const size = JSON.stringify(messages[i]).length;
+    if (tail.length >= SEND_TAIL_MIN_MESSAGES && total + size > SEND_TAIL_MAX_CHARS) break;
+    tail.unshift(messages[i]);
+    total += size;
+  }
+  return tail;
+}
 const GOOP_COMMAND = /^\/goop(\s+(on|off))?$/i;
 
 function generateThreadId(): string {
@@ -173,6 +195,26 @@ function ChatSession({
     transport: new DefaultChatTransport({
       api: "/api/chat",
       body: { threadId },
+      // The server rebuilds conversation context from Mastra Memory (last
+      // 20 thread messages, merged with input by message id), so resending
+      // the entire client-side history is redundant -- and in a long
+      // thread the accumulated tool-result parts (Goop grids, proposal
+      // diffs, deck lists) eventually push the payload past the API
+      // route's 100k-char cap, 413-ing every subsequent send. Send only a
+      // size-budgeted trailing window (sendTail above): it always contains
+      // the new user message, the assistant message a regenerate targets,
+      // and as much recent context as fits the budget. Returning a body
+      // from this hook replaces the default wholesale, so
+      // id/trigger/messageId must be re-included manually.
+      prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
+        body: {
+          ...body,
+          id,
+          messages: sendTail(messages),
+          trigger,
+          messageId,
+        },
+      }),
     }),
   });
 
