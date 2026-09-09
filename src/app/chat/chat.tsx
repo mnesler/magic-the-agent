@@ -890,6 +890,7 @@ const MessageBubble = memo(function MessageBubble({
           {isUser ? (
             textContent
           ) : (
+            <div className="chat-markdown">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
               components={{
@@ -904,6 +905,7 @@ const MessageBubble = memo(function MessageBubble({
             >
               {textContent}
             </ReactMarkdown>
+            </div>
           )}
         </div>
       )}

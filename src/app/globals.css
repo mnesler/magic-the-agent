@@ -51,8 +51,8 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
-    Ubuntu, Cantarell, sans-serif;
+  font-family: var(--font-manrope), -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   font-size: 14px;
   line-height: 1.5;
 }
@@ -177,33 +177,61 @@ button {
   animation: mtaCommanderGlow 2.5s ease-in-out infinite;
 }
 
-/* Card-name hover preview -- CSS-only, no JS state. Used anywhere a card
-   name renders (chat bubbles, deck panel, diff view, commander block). */
+/* Card-name hover preview trigger. The preview image itself is rendered by
+   CardNameSpan through a React portal into document.body as position:fixed
+   (see card-name-span.tsx) rather than as a CSS-positioned child here -- an
+   absolutely-positioned child would get clipped by any scrolling ancestor
+   (e.g. the deck panel's own overflowY: auto), which is what used to send
+   the commander card's and the first few list rows' previews off-screen. */
 .card-hover {
-  position: relative;
   cursor: default;
   border-bottom: 1px dotted var(--text-muted);
 }
 
-.card-hover img {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  margin-bottom: 4px;
-  width: 200px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.15s;
-  pointer-events: none;
-  z-index: 10;
+/* Agent reply markdown -- scoped to the chat bubble so headings/lists get
+   sizing that matches the app's restrained aesthetic instead of raw browser
+   defaults (which read as oversized/loose against a 0.95rem bubble). The
+   system prompt now steers the model away from headers for ordinary
+   replies, but analyze-deck-style multi-section answers still use them. */
+.chat-markdown > :first-child {
+  margin-top: 0;
 }
-
-.card-hover:hover img,
-.card-hover:focus-within img {
-  opacity: 1;
-  visibility: visible;
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+.chat-markdown p {
+  margin: 0 0 0.6em;
+}
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin: 1em 0 0.4em;
+  color: var(--text);
+}
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0 0 0.6em;
+  padding-left: 1.25em;
+}
+.chat-markdown li {
+  margin: 0.2em 0;
+}
+.chat-markdown li > ul,
+.chat-markdown li > ol {
+  margin: 0.2em 0;
+}
+.chat-markdown code {
+  background: var(--bg-elev-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  font-size: 0.85em;
+}
+.chat-markdown a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Deck-change feedback -- a card entering/leaving the deck panel list gets
