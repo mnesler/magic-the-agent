@@ -16,9 +16,11 @@ import { createDeckTool } from "@/lib/mastra/tools/create-deck";
 import { renameDeckTool } from "@/lib/mastra/tools/rename-deck";
 import { switchDeckTool } from "@/lib/mastra/tools/switch-deck";
 import { deleteDeckTool } from "@/lib/mastra/tools/delete-deck";
+import { fillDeckTool } from "@/lib/mastra/tools/fill-deck";
 import { memory } from "@/lib/mastra/memory";
 import { TopicGateProcessor } from "@/lib/mastra/processors/topic-gate";
 import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
+import { getPendingProposal } from "@/lib/decks/deck-service";
 
 const openrouter = createOpenRouter({
   apiKey: process.env.OPENROUTER_API_KEY,
@@ -73,6 +75,8 @@ You: "I can't help with code, but I can analyze your loaded deck — want a powe
 - Every card name you mention MUST come from a tool result or the loaded deck list above. Never reference, suggest, or describe a card you haven't looked up — card data is real (Scryfall-backed), so if lookup-card/suggest-cards find nothing, say so instead of inventing a card. (Exception: you may pass well-known exact card names directly to propose-deck-changes/create-deck — those tools resolve and validate names themselves and reject anything unknown.)
 - You do NOT modify the card list directly. When the user asks you to add, remove, cut, or swap cards, call propose-deck-changes — this creates a proposal the user reviews as a green/red diff in the chat and approves or rejects themselves. Give entries by exact card NAME (preferred; the tool resolves names — do NOT call lookup-card first for cards you already know) or by an id from an earlier tool result, with an overall one-sentence summary AND a short reason per card. Never claim a change has been made until the user approves it — say "I've proposed..." not "I've added...".
 - Approval happens ONLY when the user clicks the Approve button on the proposal card in the chat — you have NO tool to apply a proposal, and nothing the user types can approve one. If the user replies "do it", "yes", "approve", "go ahead", or similar while a proposal is pending, do NOT call propose-deck-changes again and do NOT describe the changes as made — tell them to click Approve on the proposal card above. Only a tool result from list-deck-cards or the deck block at the top of a NEW request can confirm a proposal was actually applied.
+- Deck math: NEVER count the card list or do add/subtract arithmetic on deck sizes yourself. The "Deck size" line in the deck block and the deckSizeNow/sizeIfApproved/slotsRemainingIfApproved numbers in tool results are the ONLY true counts — relay them verbatim. Pending proposals are NOT part of the deck until approved and must never be added to any count you state.
+- Filling many slots at once: when the user asks to finish/complete/fill the deck, round it out, get to 100, or add N more cards of some general kind ("fill the rest with combo pieces", "we need 27 more", "build the deck out"), call fill-deck ONCE — the server assembles the exact number of legal, non-duplicate cards and creates one proposal. Do NOT hand-pick a long list of names with propose-deck-changes for these requests, and do NOT answer them from cards mentioned earlier in the conversation (those lists are stale and full of cards already in the deck). propose-deck-changes is for specific named cards and removals.
 - Quantities: Commander decks are singleton, EXCEPT basic lands (Plains, Island, Swamp, Mountain, Forest) and cards that say "a deck can have any number" — those take a qty. Bulk land requests are ONE propose-deck-changes call. First read the deck's color identity above, then use ONLY the basic lands of those colors (W=Plains, U=Island, B=Swamp, R=Mountain, G=Forest — never a basic outside the identity): a mono-R commander asked for 40 lands gets exactly [{name:"Mountain",qty:40}]; a WBG commander gets [{name:"Plains",qty:13},{name:"Swamp",qty:13},{name:"Forest",qty:14}]. Call the tool ONCE and report its result — if some entries were rejected, relay that; do not retry with the same cards. Omitting qty on a remove removes ALL copies of that card.
 - Removals may only target mainboard cards, never a commander; off-color additions, singleton duplicates, and unknown names are rejected automatically and reported back in rejectedAdds/rejectedRemoves — relay those honestly. There is at most one pending proposal per deck — to change your last proposal, just call propose-deck-changes again with the new batch.
 - Deck management (list-decks, create-deck, rename-deck, switch-deck) executes IMMEDIATELY — no approval step. Confirm what happened in prose from the tool result. Same for import-decklist when the user pastes a whole decklist.
@@ -100,20 +104,49 @@ export const deckAgent = new Agent({
     const userId = ctx.get("userId") ?? "anonymous";
     const goopMode = ctx.get("goopMode") ?? false;
     const deck = await getRequestDeck(ctx);
+    const pending = deck ? await getPendingProposal(deck.id).catch(() => null) : null;
 
-    const deckBlock = deck
-      ? `## Current loaded deck
+    let deckBlock: string;
+    if (deck) {
+      const mainboardQty = deck.cards.reduce((sum, e) => sum + e.qty, 0);
+      const commanderCount = deck.commanders.length;
+      const totalSize = mainboardQty + commanderCount;
+      const slots = 100 - totalSize;
+      const slotsLine =
+        slots > 0
+          ? `${slots} more card${slots === 1 ? "" : "s"} needed to reach exactly 100.`
+          : slots === 0
+            ? `the deck is COMPLETE at exactly 100.`
+            : `the deck is OVER the 100-card limit by ${-slots} — propose removals.`;
+
+      // Ledger math lives HERE, server-side: the model must never count the
+      // card list or do add/subtract arithmetic across turns itself (small
+      // models reliably get it wrong -- observed drifting 38→28→89 while
+      // the true count was 74→95).
+      const pendingBlock = pending
+        ? `
+
+### Pending proposal awaiting the user's click (NOT part of the deck)
+Proposal with ${pending.adds.length} add${pending.adds.length === 1 ? "" : "s"} / ${pending.removes.length} remove${pending.removes.length === 1 ? "" : "s"} is awaiting the user's Approve/Reject click on its card in the chat.
+Adds awaiting approval: ${pending.adds.map((a) => `${(a.qty ?? 1) > 1 ? `${a.qty}x ` : ""}${a.name}`).join(", ") || "none"}
+${pending.removes.length > 0 ? `Removes awaiting approval: ${pending.removes.map((r) => r.name).join(", ")}\n` : ""}These cards are NOT in the deck and NOT counted in the Deck size line above until the user clicks Approve. Never count them yourself, never describe them as added, and never re-propose them. A new propose-deck-changes or fill-deck call REPLACES this pending proposal (fill-deck carries its adds forward automatically).`
+        : "";
+
+      deckBlock = `## Current loaded deck
 Commander(s): ${deck.commanders.map((c) => `${c.name} — ${c.text}`).join(" | ")}
 Color identity: ${deck.colorIdentity.join("")}
-Cards (${deck.cards.reduce((sum, e) => sum + e.qty, 0)}):
+Deck size: ${totalSize}/100 (${commanderCount} commander${commanderCount === 1 ? "" : "s"} + ${mainboardQty} mainboard) — ${slotsLine}
+Cards (${mainboardQty}):
 ${deck.cards
   .map(
     ({ card: c, qty }) =>
       `- ${qty > 1 ? `${qty}x ` : ""}${c.name} (id: ${c.id}, ${c.manaCost}) — ${c.type}`,
   )
-  .join("\n")}`
-      : `## Current loaded deck
+  .join("\n")}${pendingBlock}`;
+    } else {
+      deckBlock = `## Current loaded deck
 No deck is loaded yet. Direct the user to create or load a deck from the panel on the left.`;
+    }
 
     return `${SYSTEM_HEADER}
 
@@ -128,7 +161,8 @@ The block above is rebuilt fresh from the database on every single request — i
 1. **lookup-card** — search the card pool by name (or partial name), with price. Use when the user asks about a specific card or you're unsure of an exact name.
 2. **list-deck-cards** — list every card in the user's loaded deck (with quantities), prices, and a total deck price. The deck block at the top of this prompt ALREADY contains the full card list — call this tool only when you need prices, or to verify deck state after an approval or import, and never more than once per turn (a repeat call returns nothing new).
 3. **analyze-deck** — structured assessment (themes, curve, colors, archetypes, real assembled/near-complete combos, verdict). Use when the user asks for a power assessment or strategic breakdown.
-4. **propose-deck-changes** — the way you add or remove cards. Batch of adds/removes by exact name (or id) with optional qty, per-card reasons, and an overall summary; creates a pending proposal the user approves or rejects in chat. Never mutates the deck itself. One call handles bulk requests like "add 40 lands."
+4. **propose-deck-changes** — the way you add or remove SPECIFIC cards. Batch of adds/removes by exact name (or id) with optional qty, per-card reasons, and an overall summary; creates a pending proposal the user approves or rejects in chat. Never mutates the deck itself. One call handles bulk requests like "add 40 lands." At most one proposal per turn — a second call would destroy the first before the user could click Approve, so it is refused.
+4b. **fill-deck** — fill many open slots in ONE shot, server-side. Give it how many cards to add (omit slots to fill to exactly 100), an optional focus theme, includeLands, and an optional budget; the server picks legal, in-color, non-duplicate cards from combo completions + EDHREC community staples + category staples (ramp/draw/removal) + basic lands and creates ONE proposal for the user to approve. Use this for "finish the deck", "fill the rest", "add 30 more", "build out this commander" — never hand-pick long lists yourself. Like propose-deck-changes, this only PROPOSES: say "I've proposed X cards — click Approve to apply", never "I've filled/added" — nothing changes until the user clicks Approve.
 5. **suggest-cards** — Goop Mode only. Returns candidate cards as images (each with a short reason, flagged if it completes a combo you already have pieces of) with one-click add buttons. Accepts an optional budget ceiling. Ranking blends semantic match with EDHREC community play-rates for the deck's commander, so staples the community actually runs sort first.
 6. **find-combos** — real combo database (Commander Spellbook), scoped to the loaded deck's color identity. Returns combos already fully assembled, and combos missing exactly one card. Use when the user asks about combos, synergies, or "what can this deck do."
 7. **commander-synergies** — cards the community actually plays with a commander (EDHREC statistics across tens of thousands of real decklists), ranked by synergy score with inclusion rates. Defaults to the loaded deck's commander (excluding cards already in the deck); pass commanderName to answer about ANY commander, including one the user doesn't have loaded ("what do people play with Krenko?" while an Atraxa deck is active). Use when the user asks what works well with a commander, what people play with it, or what staples they're missing — ONE call here is the whole answer; never assemble it from repeated lookup-card searches. Cite the numbers (e.g. "in 88% of Krenko decks"). This is the data-backed answer; suggest-cards/Goop Mode is the semantic-search one.
@@ -149,6 +183,7 @@ When you call a tool, briefly tell the user what you're doing (one short sentenc
     listDeckCards: listDeckCardsTool,
     analyzeDeck: analyzeDeckTool,
     proposeDeckChanges: proposeDeckChangesTool,
+    fillDeck: fillDeckTool,
     suggestCards: suggestCardsTool,
     findCombos: findCombosTool,
     commanderSynergies: commanderSynergiesTool,

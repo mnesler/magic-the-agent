@@ -807,8 +807,12 @@ const MessageBubble = memo(function MessageBubble({
   // pending proposal for the deck, so if the model retried the tool within
   // one turn, only the final proposal is still approvable -- rendering an
   // earlier one would show an Approve button that 409s when clicked.
+  // fill-deck creates a proposal through the same service path, so its
+  // result renders (and supersedes) identically.
   const proposalParts = toolParts.filter(
-    (p: any) => p.type === "tool-proposeDeckChanges" && p.state === "output-available",
+    (p: any) =>
+      (p.type === "tool-proposeDeckChanges" || p.type === "tool-fillDeck") &&
+      p.state === "output-available",
   );
   const proposalPart = (proposalParts[proposalParts.length - 1] ?? null) as any;
   const otherToolParts = toolParts.filter(

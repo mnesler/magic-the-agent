@@ -18,6 +18,12 @@ export type ChatRequestContext = {
   // deck. Keyed by deck id: a mid-turn pinActiveDeck change (switch-deck,
   // import-decklist, ...) makes the next call list the new deck normally.
   listedDeckCardsForDeckId?: string | null;
+  // Proposal id created by propose-deck-changes or fill-deck earlier in
+  // THIS request. A second proposal-creating call in the same turn would
+  // supersede it before the user ever saw an Approve button (observed:
+  // small models retry the tool mid-turn and silently destroy batches), so
+  // both tools refuse when this is already set.
+  proposalCreatedThisTurn?: string | null;
 };
 
 export function getUserId(

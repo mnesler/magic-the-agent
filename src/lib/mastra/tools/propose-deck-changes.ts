@@ -68,6 +68,12 @@ export const proposeDeckChangesTool = createTool({
     removes: z.array(entryOut).optional(),
     rejectedAdds: rejectedOut.optional(),
     rejectedRemoves: rejectedOut.optional(),
+    deckSizeNow: z.number().optional().describe("Current deck size including commander(s) — the proposal is NOT counted"),
+    sizeIfApproved: z.number().optional().describe("What the deck size will be IF the user approves this proposal"),
+    slotsRemainingIfApproved: z
+      .number()
+      .optional()
+      .describe("Cards still needed to reach exactly 100 after approval. Relay these numbers verbatim — never compute counts yourself"),
   }),
   execute: async ({ adds, removes, summary }, { requestContext }) => {
     const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
@@ -75,6 +81,19 @@ export const proposeDeckChangesTool = createTool({
     const deck = await getRequestDeck(ctx);
     if (!deck) {
       return { hasDeck: false };
+    }
+
+    // A proposal was already created earlier in THIS turn. Creating another
+    // would supersede it before the user ever saw its Approve button (small
+    // models retry the tool mid-turn; test1 lost 5 batches this way).
+    if (ctx?.get("proposalCreatedThisTurn")) {
+      return {
+        hasDeck: true,
+        deckId: deck.id,
+        deckName: deck.name,
+        message:
+          "A proposal was already created this turn and is awaiting the user's Approve/Reject click — do NOT call propose-deck-changes or fill-deck again. Tell the user to decide on the proposal card above; a new batch can be proposed next turn.",
+      };
     }
 
     // Resolve name-based entries to card ids. Removes resolve against the
@@ -160,6 +179,16 @@ export const proposeDeckChangesTool = createTool({
       };
     }
 
+    ctx?.set("proposalCreatedThisTurn", proposal.id);
+
+    // Size ledger computed server-side so the model relays instead of doing
+    // arithmetic (which it reliably gets wrong across turns).
+    const deckSizeNow =
+      deck.commanders.length + deck.cards.reduce((sum, e) => sum + e.qty, 0);
+    const addQty = proposal.adds.reduce((sum, e) => sum + (e.qty ?? 1), 0);
+    const removeQty = proposal.removes.reduce((sum, e) => sum + (e.qty ?? 1), 0);
+    const sizeIfApproved = deckSizeNow + addQty - removeQty;
+
     // proposal.adds/removes already carry name/qty/manaCost/type/imageUrl --
     // deck-service hydrates every proposal it returns, so no lookup here.
     return {
@@ -172,6 +201,9 @@ export const proposeDeckChangesTool = createTool({
       removes: proposal.removes,
       rejectedAdds: allRejectedAdds,
       rejectedRemoves: allRejectedRemoves,
+      deckSizeNow,
+      sizeIfApproved,
+      slotsRemainingIfApproved: 100 - sizeIfApproved,
     };
   },
 });
