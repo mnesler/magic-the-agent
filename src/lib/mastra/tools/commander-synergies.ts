@@ -48,6 +48,7 @@ export const commanderSynergiesTool = createTool({
         name: z.string(),
         manaCost: z.string(),
         type: z.string(),
+        imageUrl: z.string(),
         priceUsd: z.number().nullable(),
         synergyPct: z
           .number()
@@ -189,6 +190,7 @@ export const commanderSynergiesTool = createTool({
         name: r.card.name,
         manaCost: r.card.manaCost,
         type: r.card.type,
+        imageUrl: r.card.imageUrl,
         priceUsd: r.card.priceUsd,
         synergyPct: Math.round(r.synergyScore * 100),
         inclusionPct: Math.round(r.inclusionRate * 100),

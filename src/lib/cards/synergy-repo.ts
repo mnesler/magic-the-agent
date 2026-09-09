@@ -187,10 +187,26 @@ async function fetchAndStore(commander: MTGCard): Promise<SynergyFetchStatus> {
         const base = i * 6;
         return `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6})`;
       });
+      // ON CONFLICT DO UPDATE, not a bare INSERT: a same-turn tool retry
+      // (small/fast models routinely call a tool twice before the first
+      // result lands -- see repo conventions) can start a second
+      // fetchAndStore for the same commander while the first is still
+      // mid-transaction. Both see a stale/empty cache and both proceed;
+      // without a conflict clause the second transaction's INSERT hits the
+      // (commander_oracle_id, card_oracle_id) primary key the first one
+      // already committed and throws, surfacing as a tool execution error
+      // to the user for no real reason -- upserting makes the race
+      // harmless (the loser just overwrites with equivalent data) instead
+      // of a crash.
       await client.query(
         `INSERT INTO mta_commander_synergy
            (commander_oracle_id, card_oracle_id, category, synergy_score, inclusion_rate, num_decks)
-         VALUES ${placeholders.join(",")}`,
+         VALUES ${placeholders.join(",")}
+         ON CONFLICT (commander_oracle_id, card_oracle_id) DO UPDATE SET
+           category = EXCLUDED.category,
+           synergy_score = EXCLUDED.synergy_score,
+           inclusion_rate = EXCLUDED.inclusion_rate,
+           num_decks = EXCLUDED.num_decks`,
         values,
       );
     }

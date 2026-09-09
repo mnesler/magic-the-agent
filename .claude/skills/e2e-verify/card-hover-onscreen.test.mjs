@@ -118,10 +118,11 @@ async function main() {
     });
 
     const errorBanner = await page.locator("text=/^Error:/").count();
+    const failedToolChips = await page.locator("text=✗ error").count();
     checks.push({
       step: "no-errors",
-      pass: errorBanner === 0 && consoleErrors.length === 0,
-      detail: JSON.stringify({ errorBanner, consoleErrors: consoleErrors.slice(0, 5) }),
+      pass: errorBanner === 0 && failedToolChips === 0 && consoleErrors.length === 0,
+      detail: JSON.stringify({ errorBanner, failedToolChips, consoleErrors: consoleErrors.slice(0, 5) }),
     });
 
     log("\n=== SUMMARY ===");

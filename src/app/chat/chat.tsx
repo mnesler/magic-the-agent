@@ -9,6 +9,7 @@ import type { UIMessage } from "ai";
 import { CardNameSpan } from "@/components/card-name-span";
 import { GoopCardGrid, type GoopCardResult } from "@/components/goop-card-grid";
 import { DeckProposalCard, type DeckProposalOutput } from "@/components/deck-proposal-card";
+import { autoLinkCardNames } from "@/lib/text/auto-link-cards";
 
 const THREAD_KEY_PREFIX = "mta:thread:";
 const GOOP_KEY_PREFIX = "mta:goop:";
@@ -188,6 +189,47 @@ function ChatSession({
   );
   const [goopBanner, setGoopBanner] = useState<string | null>(null);
   const seenToolKeys = useRef<Set<string>>(seedSeenToolKeys(initialMessages));
+
+  // Deck-wide name -> imageUrl snapshot, independent of any single
+  // message's tool results -- lets CardNameSpan hover fire for a card the
+  // model mentions from its own knowledge of the loaded deck (e.g. "your
+  // curve is heavy because of X and Y"), not just cards a tool call in
+  // that same turn happened to return. Refetched on deck switch
+  // (activeDeckId change) and after any card-added event (quick-add,
+  // proposal approval) via the wrapped onCardAdded below.
+  const [deckCardImages, setDeckCardImages] = useState<Map<string, string>>(new Map());
+  const refreshDeckCardImages = useCallback(async () => {
+    try {
+      const res = await fetch("/api/decks/active");
+      if (!res.ok) return;
+      const data = await res.json();
+      const deck = data?.deck;
+      if (!deck) {
+        setDeckCardImages(new Map());
+        return;
+      }
+      const map = new Map<string, string>();
+      for (const c of deck.commanders ?? []) {
+        if (c?.name && c?.imageUrl) map.set(String(c.name).toLowerCase(), c.imageUrl);
+      }
+      for (const entry of deck.cards ?? []) {
+        const c = entry?.card;
+        if (c?.name && c?.imageUrl) map.set(String(c.name).toLowerCase(), c.imageUrl);
+      }
+      setDeckCardImages(map);
+    } catch {
+      // keep the last known snapshot
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshDeckCardImages();
+  }, [activeDeckId, refreshDeckCardImages]);
+
+  const onCardAdded = useCallback(() => {
+    onDeckChange?.();
+    refreshDeckCardImages();
+  }, [onDeckChange, refreshDeckCardImages]);
 
   const { messages, sendMessage, status, error, stop, regenerate } = useChat<UIMessage>({
     id: threadId,
@@ -377,7 +419,8 @@ function ChatSession({
             key={m.id}
             message={m}
             activeDeckId={activeDeckId}
-            onCardAdded={onDeckChange}
+            onCardAdded={onCardAdded}
+            deckCardImages={deckCardImages}
           />
         ))}
 
@@ -766,6 +809,11 @@ function buildCardImageMap(toolParts: any[]): Map<string, string> {
     addFrom(part.output.cards);
     addFrom(part.output.adds);
     addFrom(part.output.removes);
+    // Generic {name, imageUrl}[] escape hatch for tools whose main payload
+    // shape doesn't carry per-card images (find-combos' missing-combo-piece,
+    // analyze-deck's near-complete combos) but still name a specific card
+    // not otherwise covered by the deck-wide snapshot.
+    addFrom(part.output.cardImages);
   }
   return map;
 }
@@ -778,10 +826,17 @@ const MessageBubble = memo(function MessageBubble({
   message,
   activeDeckId,
   onCardAdded,
+  deckCardImages,
 }: {
   message: UIMessage;
   activeDeckId: string | null;
   onCardAdded?: () => void;
+  // name(lowercase) -> imageUrl for every card currently in the active
+  // deck, refreshed on deck switch/approve/quick-add (see ChatSession).
+  // Covers hover for cards the model mentions from its own knowledge of
+  // the loaded deck, with no fresh tool call in this message to source an
+  // image from.
+  deckCardImages?: Map<string, string>;
 }) {
   const isUser = message.role === "user";
   const textContent = message.parts
@@ -824,7 +879,19 @@ const MessageBubble = memo(function MessageBubble({
   // name+imageUrl) rather than a fresh client-side DB lookup -- the real
   // card catalog is Postgres-backed and can't be queried synchronously
   // during a markdown render pass.
-  const cardImages = buildCardImageMap(toolParts as any[]);
+  // Per-message tool results win over the deck-wide snapshot: a
+  // just-suggested card's tool-carried image is definitely current, while
+  // the deck snapshot could be a render behind a same-turn approval.
+  const cardImages = new Map(deckCardImages);
+  for (const [name, url] of buildCardImageMap(toolParts as any[])) {
+    cardImages.set(name, url);
+  }
+
+  // Deterministically bold (and thus hover-enable) every mention of a
+  // known card name, regardless of whether the model itself bolded it.
+  const linkedText = isUser || !textContent
+    ? textContent
+    : autoLinkCardNames(textContent, cardImages.keys());
 
   return (
     <div
@@ -903,7 +970,7 @@ const MessageBubble = memo(function MessageBubble({
                 ),
               }}
             >
-              {textContent}
+              {linkedText}
             </ReactMarkdown>
             </div>
           )}

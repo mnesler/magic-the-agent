@@ -484,6 +484,15 @@ export async function proposeChanges(args: {
       qty = 1;
     }
     acceptedAdds.push({ cardId: card.id, qty, reason });
+    // Mark a singleton as now-present so a LATER duplicate entry for the
+    // same card in THIS batch is rejected too -- mainboardQty otherwise
+    // only reflects the deck as it was before this call, so two entries
+    // for a card neither owned yet both pass the check above independently
+    // and both land in acceptedAdds, letting a singleton reach qty 2 on
+    // approval. Any-number cards (basics etc.) are exempt: duplicate
+    // entries for those are legitimate (each applies as its own qty
+    // increment on approval) and must keep accumulating, not collapse.
+    if (!anyNumber) mainboardQty.set(card.id, qty);
   }
 
   const rejectedRemoves: { cardId: string; reason: string }[] = [];

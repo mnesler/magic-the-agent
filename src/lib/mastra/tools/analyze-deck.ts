@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
+import { getCardsByIds } from "@/lib/cards/card-repo";
 import type { MTGCard } from "@/lib/cards/types";
 
 // Real Scryfall data has no hand-curated theme tags (Phase 1's mock pool
@@ -58,6 +59,10 @@ export const analyzeDeckTool = createTool({
     assembledCombos: z.array(z.string()),
     nearCompleteCombos: z.array(z.string()),
     verdict: z.string(),
+    // {name, imageUrl}[] for near-complete combos' missing card -- chat.tsx's
+    // hover-preview map reads this generic field for cards this tool names
+    // that aren't already in the deck.
+    cardImages: z.array(z.object({ name: z.string(), imageUrl: z.string() })),
   }),
   execute: async (_input, { requestContext }) => {
     const deck = await getRequestDeck(requestContext as RequestContext<ChatRequestContext> | undefined);
@@ -73,6 +78,7 @@ export const analyzeDeckTool = createTool({
         assembledCombos: [],
         nearCompleteCombos: [],
         verdict: "No deck loaded yet.",
+        cardImages: [],
       };
     }
 
@@ -120,6 +126,15 @@ export const analyzeDeckTool = createTool({
       (c) => `${c.cardNames.join(" + ")} (missing ${c.missingCardName}) → ${c.produces.join(", ")}`,
     );
 
+    const missingIds = Array.from(
+      new Set(nearComplete.map((c) => c.missingCardId).filter((id): id is string => !!id)),
+    );
+    const missingCardMap = await getCardsByIds(missingIds);
+    const cardImages = Array.from(missingCardMap.values()).map((c) => ({
+      name: c.name,
+      imageUrl: c.imageUrl,
+    }));
+
     return {
       hasDeck: true,
       commanders: deck.commanders.map((c) => c.name),
@@ -131,6 +146,7 @@ export const analyzeDeckTool = createTool({
       assembledCombos,
       nearCompleteCombos,
       verdict: verdictFor(archetypes.length, assembled.length),
+      cardImages,
     };
   },
 });

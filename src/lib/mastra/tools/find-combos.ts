@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { getRequestDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
+import { getCardsByIds } from "@/lib/cards/card-repo";
 
 export const findCombosTool = createTool({
   id: "find-combos",
@@ -28,11 +29,15 @@ export const findCombosTool = createTool({
         missingCardName: z.string(),
       }),
     ),
+    // {name, imageUrl}[] for cards named in nearComplete's missingCardName
+    // that aren't already in the deck -- chat.tsx's hover-preview map reads
+    // this generic field for tools whose main payload has no per-card image.
+    cardImages: z.array(z.object({ name: z.string(), imageUrl: z.string() })),
   }),
   execute: async (_input, { requestContext }) => {
     const deck = await getRequestDeck(requestContext as RequestContext<ChatRequestContext> | undefined);
     if (!deck) {
-      return { hasDeck: false, assembled: [], nearComplete: [] };
+      return { hasDeck: false, assembled: [], nearComplete: [], cardImages: [] };
     }
 
     const ownedCardIds = [
@@ -43,6 +48,15 @@ export const findCombosTool = createTool({
       ownedCardIds,
       deck.colorIdentity,
     );
+
+    const missingIds = Array.from(
+      new Set(nearComplete.map((c) => c.missingCardId).filter((id): id is string => !!id)),
+    );
+    const missingCardMap = await getCardsByIds(missingIds);
+    const cardImages = Array.from(missingCardMap.values()).map((c) => ({
+      name: c.name,
+      imageUrl: c.imageUrl,
+    }));
 
     return {
       hasDeck: true,
@@ -59,6 +73,7 @@ export const findCombosTool = createTool({
         manaNeeded: c.manaNeeded,
         missingCardName: c.missingCardName!,
       })),
+      cardImages,
     };
   },
 });
