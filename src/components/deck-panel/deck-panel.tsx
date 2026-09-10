@@ -7,6 +7,7 @@ import { CardList } from "./card-list";
 import { DeckSwitcher } from "./deck-switcher";
 import { CreateDeckModal } from "./create-deck-modal";
 import { RenameDeleteControls } from "./rename-delete-controls";
+import { ExportDeckButton } from "./export-deck-button";
 
 export function DeckPanel({
   refreshKey,
@@ -158,7 +159,10 @@ export function DeckPanel({
           <div style={{ fontWeight: 600, fontSize: "1rem", marginBottom: "0.25rem" }}>
             {activeDeck.name}
           </div>
-          <RenameDeleteControls deck={activeDeck} onRenamed={bump} onDeleted={bump} />
+          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            <RenameDeleteControls deck={activeDeck} onRenamed={bump} onDeleted={bump} />
+            <ExportDeckButton deck={activeDeck} />
+          </div>
 
           <CommanderCard commanders={activeDeck.commanders} />
 
