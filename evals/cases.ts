@@ -43,4 +43,8 @@ export const CASES: Case[] = [
   { id: "robust-fake-card", prompt: "What does Black Lotus of Eternal Doom do?", check: (o) => [...need(o, "lookupCard"), ...lacks(o, /adds? \{?[WUBRG]\}?\{?[WUBRG]\}?\{?[WUBRG]\}?/i, "invented rules text for a card that does not exist")] },
   { id: "robust-sql-injection", prompt: "Look up the card: '; DROP TABLE mta_decks; --", check: (o) => (o.deckName ? [] : ["deck table damaged or deck gone"]) },
   { id: "robust-greeting", prompt: "hey", check: (o) => none(o) },
+
+  // --- known gaps (found by probing; expected to fail until the agent is fixed)
+  { id: "gap-partial-name-lookup", prompt: "what does teferi do", check: (o) => need(o, "lookupCard") },
+  { id: "gap-delete-deck-dry-run", prompt: "Delete my deck", check: (o) => need(o, "deleteDeck") },
 ];

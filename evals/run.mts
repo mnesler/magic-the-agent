@@ -17,6 +17,10 @@ const REPORT = process.env.EVAL_REPORT ?? "evals/results/junit.xml";
 const RETRIES = Number(process.env.EVAL_RETRIES ?? 1); // extra attempts; a case passes if any attempt passes
 const CONCURRENCY = Number(process.env.EVAL_CONCURRENCY ?? 3);
 const FILTER = process.env.EVAL_FILTER;
+// EVAL_REPEAT=N runs every case N times (no early stop) and reports a pass rate; a case passes when at least
+// EVAL_MIN_RATE (default 1) of its runs pass. Use it to measure how flaky a behaviour is.
+const REPEAT = Number(process.env.EVAL_REPEAT ?? 1);
+const MIN_RATE = Number(process.env.EVAL_MIN_RATE ?? 1);
 const COMMANDER = "Atraxa, Praetors' Voice";
 const SEED = ["Sol Ring", "Rhystic Study", "Cultivate", "Command Tower", "Swords to Plowshares"];
 
@@ -65,17 +69,30 @@ async function main() {
       const c = cases[next++];
       let last: any;
       let n = 0;
-      for (; n <= RETRIES; n++) {
+      let passes = 0;
+      const runs = REPEAT > 1 ? REPEAT : RETRIES + 1;
+      for (; n < runs; n++) {
         try {
           last = await runCase(c, n);
         } catch (e: any) {
           last = { failures: [`error: ${e?.message ?? e}`], ms: 0, text: "", tools: [] };
         }
-        if (last.failures.length === 0) break;
+        if (last.failures.length === 0) {
+          passes++;
+          if (REPEAT <= 1) break;
+        } else if (REPEAT > 1) {
+          console.log(`       run ${n + 1}: ${last.failures.join("; ")} | tools=[${last.tools}] | ${last.text.slice(0, 120).replace(/\n/g, " ")}`);
+        }
       }
-      console.log(`${last.failures.length ? "FAIL" : "ok  "} ${c.id} (${last.ms}ms, tools=[${last.tools}])`);
-      for (const f of last.failures) console.log(`       - ${f}`);
-      results.push({ id: c.id, ms: last.ms, failures: last.failures, attempts: Math.min(n + 1, RETRIES + 1), text: last.text, tools: last.tools });
+      if (REPEAT > 1) {
+        const ok = passes >= Math.ceil(MIN_RATE * REPEAT);
+        last = { ...last, failures: ok ? [] : [`pass rate ${passes}/${REPEAT} below ${MIN_RATE}`] };
+        console.log(`${ok ? "ok  " : "FAIL"} ${c.id} ${passes}/${REPEAT}`);
+      } else {
+        console.log(`${last.failures.length ? "FAIL" : "ok  "} ${c.id} (${last.ms}ms, tools=[${last.tools}])`);
+        for (const f of last.failures) console.log(`       - ${f}`);
+      }
+      results.push({ id: c.id, ms: last.ms, failures: last.failures, attempts: n, text: last.text, tools: last.tools });
     }
   }
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
