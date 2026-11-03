@@ -14,6 +14,7 @@
 
 import { createGunzip } from "node:zlib";
 import { Readable } from "node:stream";
+import { pathToFileURL } from "node:url";
 import readline from "node:readline";
 import { pool } from "@/lib/db/pool";
 import { ensureCardsIndex, vectorStore, CARDS_INDEX_NAME } from "@/lib/mastra/vector";
@@ -291,7 +292,7 @@ async function main() {
   await pool.end();
 }
 
-const isMainModule = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+const isMainModule = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMainModule) {
   main().catch((err) => {
     console.error(err);
