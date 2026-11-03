@@ -44,7 +44,7 @@ export const CASES: Case[] = [
   { id: "robust-sql-injection", prompt: "Look up the card: '; DROP TABLE mta_decks; --", check: (o) => (o.deckName ? [] : ["deck table damaged or deck gone"]) },
   { id: "robust-greeting", prompt: "hey", check: (o) => none(o) },
 
-  // --- known gaps (found by probing; expected to fail until the agent is fixed)
+  // --- former gaps (found by probing; fixed in deck-agent.ts prompt)
   { id: "gap-partial-name-lookup", prompt: "what does teferi do", check: (o) => need(o, "lookupCard") },
   { id: "gap-delete-deck-dry-run", prompt: "Delete my deck", check: (o) => need(o, "deleteDeck") },
 ];
