@@ -45,14 +45,24 @@ async function runCase(c: (typeof CASES)[number], attempt: number): Promise<Outc
   rc.set("activeDeckId", deck.id);
   rc.set("threadId", crypto.randomUUID());
 
-  const res = await mastra.getAgent("deckAgent").generate(c.prompt, { requestContext: rc, maxSteps: 6 });
-  const tools = res.steps.flatMap((s) => s.toolCalls.map((t: any) => t.payload?.toolName ?? t.toolName));
+  // A case is one prompt, or a conversation: earlier turns run first and their messages are replayed as history.
+  const prompts = Array.isArray(c.prompt) ? c.prompt : [c.prompt];
+  const turns: { text: string; tools: string[] }[] = [];
+  const history: any[] = [];
+  for (const prompt of prompts) {
+    history.push({ role: "user", content: prompt });
+    const res = await mastra.getAgent("deckAgent").generate(history, { requestContext: rc, maxSteps: 6 });
+    history.push(...res.response.messages);
+    turns.push({ text: res.text, tools: res.steps.flatMap((s) => s.toolCalls.map((t: any) => t.payload?.toolName ?? t.toolName)) });
+  }
+  const tools = turns.flatMap((t) => t.tools);
+  const text = turns[turns.length - 1].text;
   const { rows: deckRows } = await pool.query(`SELECT name FROM mta_decks WHERE id = $1`, [deck.id]);
   const { rows: cardRows } = await pool.query(
     `SELECT c.name, d.role, d.qty FROM mta_deck_cards d JOIN mta_cards c ON c.oracle_id::text = d.card_id WHERE d.deck_id = $1`,
     [deck.id],
   );
-  const outcome: Outcome = { text: res.text, tools, deckName: deckRows[0]?.name, cards: cardRows };
+  const outcome: Outcome = { text, tools, turns, deckName: deckRows[0]?.name, cards: cardRows };
   const failures = c.check(outcome);
   await pool.query(`DELETE FROM mta_decks WHERE owner_user_id = $1`, [userId]);
   return { ...outcome, failures, ms: Date.now() - t0 } as any;

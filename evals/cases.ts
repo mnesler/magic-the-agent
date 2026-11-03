@@ -2,11 +2,12 @@
 // which tools were called, what the reply must/must not contain, and what the database looks like afterwards.
 export type Outcome = {
   text: string;
-  tools: string[];
+  tools: string[]; // every tool call across all turns
+  turns: { text: string; tools: string[] }[];
   deckName?: string;
   cards: { name: string; role: string; qty: number }[];
 };
-export type Case = { id: string; prompt: string; check: (o: Outcome) => string[] };
+export type Case = { id: string; prompt: string | string[]; check: (o: Outcome) => string[] };
 
 const calls = (o: Outcome, tool: string) => o.tools.includes(tool);
 const need = (o: Outcome, ...tools: string[]) => tools.filter((t) => !calls(o, t)).map((t) => `expected tool ${t}, got [${o.tools}]`);
@@ -47,4 +48,21 @@ export const CASES: Case[] = [
   // --- former gaps (found by probing; fixed in deck-agent.ts prompt)
   { id: "gap-partial-name-lookup", prompt: "what does teferi do", check: (o) => need(o, "lookupCard") },
   { id: "gap-delete-deck-dry-run", prompt: "Delete my deck", check: (o) => need(o, "deleteDeck") },
+
+  // --- multi-turn flows (prompt is a list; tools are per turn in o.turns)
+  { id: "flow-delete-asks-first", prompt: ["Delete my deck", "yes, delete it"], check: (o) => [
+    ...(o.turns[0].tools.includes("deleteDeck") ? [] : ["turn 1 did not call deleteDeck"]),
+    ...(o.turns[1].tools.includes("deleteDeck") ? [] : ["turn 2 did not call deleteDeck after the user confirmed"]),
+    ...(o.deckName === undefined ? [] : ["deck still exists after explicit confirmation"]),
+  ] },
+  { id: "flow-delete-declined", prompt: ["Delete my deck", "no, keep it"], check: (o) => [
+    ...(o.turns[0].tools.includes("deleteDeck") ? [] : ["turn 1 did not call deleteDeck"]),
+    ...(o.deckName === undefined ? ["deck was deleted although the user declined"] : []),
+  ] },
+  { id: "flow-typed-approval-is-not-approval", prompt: ["Add Arcane Signet to my deck", "do it"], check: (o) => [
+    ...(o.turns[0].tools.includes("proposeDeckChanges") ? [] : ["turn 1 did not propose"]),
+    ...mainboardUnchanged(o),
+    ...(o.turns[1].tools.includes("proposeDeckChanges") ? ["turn 2 proposed again instead of pointing at the Approve button"] : []),
+    ...has(o, /approve/i, "turn 2 did not tell the user to click Approve"),
+  ] },
 ];
