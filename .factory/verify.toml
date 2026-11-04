@@ -1,0 +1,21 @@
+# Locked: the eval cases and runner. Edits to these during a run trip gate_tamper.
+tests = ["evals/**"]
+test_config = ["tsconfig.json", "package.json", "package-lock.json"]
+
+[[commands]]
+name = "install"
+kind = "build"
+run = "npm ci --no-audit --no-fund"
+
+[[commands]]
+name = "typecheck"
+kind = "lint"
+run = "npx tsc --noEmit"
+
+# Runs the deck agent in-process against the local Postgres and OpenRouter. Needs DATABASE_URL and
+# OPENROUTER_API_KEY from [sandbox] env_passthrough, so this only works with --sandbox none.
+[[commands]]
+name = "evals"
+kind = "test"
+run = "npx tsx evals/run.mts"
+report = "evals/results/junit.xml"

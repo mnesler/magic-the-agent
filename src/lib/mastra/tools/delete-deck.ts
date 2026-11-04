@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
 import { deleteDeck, getActiveDeck } from "@/lib/decks/deck-service";
 import { getUserId, pinActiveDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
+import { userConfirmedDeletion } from "@/lib/decks/delete-confirmation";
 import { resolveDeckByName } from "./deck-resolution";
 
 export const deleteDeckTool = createTool({
@@ -26,7 +27,7 @@ export const deleteDeckTool = createTool({
     newActiveDeckName: z.string().optional(),
     message: z.string().optional(),
   }),
-  execute: async ({ deckName, confirm }, { requestContext }) => {
+  execute: async ({ deckName, confirm }, { requestContext, agent }) => {
     const ctx = requestContext as RequestContext<ChatRequestContext> | undefined;
     const userId = getUserId(ctx);
 
@@ -35,7 +36,10 @@ export const deleteDeckTool = createTool({
       return { deleted: false, error: resolved.error, candidates: resolved.candidates };
     }
 
-    if (confirm !== true) {
+    // The model sometimes repeats the dry run after an explicit "yes"; the conversation is the source of truth.
+    const confirmed = confirm === true || userConfirmedDeletion(agent?.messages);
+
+    if (!confirmed) {
       return {
         deleted: false,
         requiresConfirmation: true,
