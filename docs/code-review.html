@@ -1,0 +1,1468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("mta-review-color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <title>Magic the Agent — Code Review &amp; Health Report</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#f6f5f2, #15171b);
+      --surface: light-dark(#fffefb, #1d2025);
+      --surface-2: light-dark(#efeeea, #24272d);
+      --surface-3: light-dark(#e7e5df, #2c3038);
+      --ink: light-dark(#20232a, #e6e4de);
+      --ink-soft: light-dark(#545964, #a4a9b4);
+      --border: light-dark(#dcdad3, #34383f);
+      --accent: light-dark(#5b45b8, #9d8ce0);
+      --accent-soft: light-dark(#eeeaf9, #2a2540);
+      --accent-ink: light-dark(#ffffff, #141220);
+      --code-bg: light-dark(#edecf4, #262a35);
+
+      --sev-critical: light-dark(#b42318, #f97066);
+      --sev-critical-bg: light-dark(#fef3f2, rgba(249, 112, 102, 0.12));
+      --sev-high: light-dark(#b54708, #fdb022);
+      --sev-high-bg: light-dark(#fffaeb, rgba(253, 176, 34, 0.12));
+      --sev-medium: light-dark(#175cd3, #84caff);
+      --sev-medium-bg: light-dark(#eff8ff, rgba(132, 202, 255, 0.12));
+      --sev-low: light-dark(#2e7d4f, #6fbf90);
+      --sev-low-bg: light-dark(#ecfdf3, rgba(111, 191, 144, 0.12));
+
+      --good: light-dark(#2e7d4f, #6fbf90);
+      --bad: light-dark(#b42318, #f97066);
+      --warn: light-dark(#9a6a1f, #e5b567);
+
+      --mana-w: #e8dfae;
+      --mana-u: #4a90c2;
+      --mana-b: #6b5f73;
+      --mana-r: #c25b45;
+      --mana-g: #4e8a5a;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --font-serif: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    }
+
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+      color-scheme: dark;
+    }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) {
+      color-scheme: light;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ---- Layout shell (matches docs/how-it-works.html) ---- */
+    .shell {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 82ch);
+      gap: 48px;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px 96px;
+    }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 16px 72px; }
+      nav.toc { display: none; }
+    }
+
+    /* ---- TOC Rail ---- */
+    nav.toc {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      padding: 40px 0 24px;
+      max-height: 100vh;
+      overflow-y: auto;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    nav.toc .toc-title {
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--ink-soft);
+      margin: 0 0 12px;
+    }
+
+    nav.toc ol {
+      list-style: none;
+      margin: 0 0 24px;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    nav.toc a {
+      display: block;
+      padding: 5px 10px;
+      border-left: 2px solid var(--border);
+      color: var(--ink-soft);
+      text-decoration: none;
+      transition: color 0.15s, border-color 0.15s;
+    }
+
+    nav.toc a:hover { color: var(--ink); }
+    nav.toc a.active {
+      border-left-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .rail-score {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+
+    .rail-score-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-soft);
+      font-weight: 700;
+    }
+
+    .rail-score-val {
+      font-size: 26px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+
+    .rail-score-sub {
+      font-size: 12px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+    }
+
+    .theme-btn {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .theme-btn:hover { background: var(--surface-2); }
+
+    /* Non-color icon branching per Modern Web Guidance dark-mode-toggle */
+    .theme-btn .icon-sun { display: none; }
+    .theme-btn .icon-moon { display: inline; }
+    @media (prefers-color-scheme: dark) {
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .icon-sun { display: inline; }
+      :root:not(:has(> head > meta[name="color-scheme"][content="light"])) .theme-btn .icon-moon { display: none; }
+    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .icon-sun { display: inline; }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) .theme-btn .icon-moon { display: none; }
+
+    /* ---- Main Article ---- */
+    main { padding-top: 36px; min-width: 0; }
+
+    .mobile-topbar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 960px) {
+      .mobile-topbar { display: flex; }
+      .mobile-topbar .theme-btn { width: auto; }
+    }
+
+    header.masthead { margin-bottom: 36px; }
+
+    .eyebrow {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 10px;
+    }
+
+    h1 {
+      font-family: var(--font-sans);
+      font-size: clamp(28px, 4.5vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      margin: 0 0 12px;
+      text-wrap: balance;
+    }
+
+    .lede { font-size: 18px; color: var(--ink-soft); margin: 0; }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--ink-soft);
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .meta strong { color: var(--ink); font-weight: 600; }
+
+    h2 {
+      font-family: var(--font-sans);
+      font-size: 24px;
+      font-weight: 750;
+      letter-spacing: -0.015em;
+      margin: 56px 0 14px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      text-wrap: balance;
+    }
+    h2 .secnum { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 6px; }
+    h3 {
+      font-family: var(--font-sans);
+      font-size: 17px;
+      font-weight: 700;
+      margin: 28px 0 10px;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.85em;
+      background: var(--code-bg);
+      padding: 0.12em 0.38em;
+      border-radius: 4px;
+    }
+
+    pre {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.5;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+    pre code { background: none; padding: 0; font-size: inherit; }
+
+    /* ---- Score Hero ---- */
+    .score-hero {
+      display: grid;
+      grid-template-columns: 230px minmax(0, 1fr);
+      gap: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      margin: 24px 0 28px;
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 680px) {
+      .score-hero { grid-template-columns: 1fr; }
+    }
+
+    .gauge-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 8px;
+      border-right: 1px solid var(--border);
+    }
+    @media (max-width: 680px) {
+      .gauge-wrap { border-right: none; border-bottom: 1px solid var(--border); padding-bottom: 20px; }
+    }
+
+    .gauge-svg { width: 164px; height: 164px; }
+    .gauge-track { fill: none; stroke: var(--surface-3); stroke-width: 12; }
+    .gauge-fill {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 12;
+      stroke-linecap: round;
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+      transition: stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.3s;
+    }
+    .gauge-score { font-size: 36px; font-weight: 800; fill: var(--ink); font-variant-numeric: tabular-nums; }
+    .gauge-denom { font-size: 13px; fill: var(--ink-soft); font-weight: 600; }
+
+    .grade-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 10px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .gauge-caption {
+      font-size: 12px;
+      color: var(--ink-soft);
+      margin-top: 8px;
+      max-width: 190px;
+      line-height: 1.4;
+    }
+
+    .dim-list {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .dim-row { display: flex; flex-direction: column; gap: 4px; }
+    .dim-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 13.5px;
+    }
+    .dim-name { font-weight: 650; color: var(--ink); }
+    .dim-weight { font-size: 11.5px; color: var(--ink-soft); font-weight: 500; margin-left: 4px; }
+    .dim-val { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13.5px; }
+    .dim-bar {
+      height: 8px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .dim-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* ---- KPI Strip ---- */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 20px 0 28px;
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 680px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+    }
+    .kpi-num {
+      font-size: 26px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.1;
+    }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--ink-soft);
+      margin-top: 4px;
+      font-weight: 600;
+    }
+
+    /* ---- Strengths Grid ---- */
+    .strengths-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 16px 0 24px;
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 680px) {
+      .strengths-grid { grid-template-columns: 1fr; }
+    }
+    .strength-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--good);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .strength-card strong { display: block; margin-bottom: 4px; color: var(--ink); }
+    .strength-card span { color: var(--ink-soft); font-size: 13.5px; }
+
+    /* ---- Findings Filter Toolbar ---- */
+    .toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin: 16px 0;
+      font-family: var(--font-sans);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .search-input {
+      flex: 1 1 220px;
+      min-width: 0;
+      padding: 8px 12px;
+      font-size: 13.5px;
+      font-family: var(--font-sans);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--ink);
+    }
+
+    .chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink-soft);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .chip:hover { color: var(--ink); border-color: var(--ink-soft); }
+    .chip[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .toolbar-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-sm {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .btn-sm:hover { background: var(--surface-3); }
+
+    [data-toggle-all][aria-expanded="true"] .lbl-expand,
+    [data-toggle-all][aria-expanded="false"] .lbl-collapse {
+      display: none;
+    }
+
+    /* ---- Findings Accordion (Modern Web Guidance <details> pattern) ---- */
+    .findings-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-family: var(--font-sans);
+    }
+
+    .finding-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .finding-item[data-severity="critical"] { border-left: 4px solid var(--sev-critical); }
+    .finding-item[data-severity="high"]     { border-left: 4px solid var(--sev-high); }
+    .finding-item[data-severity="medium"]   { border-left: 4px solid var(--sev-medium); }
+    .finding-item[data-severity="low"]      { border-left: 4px solid var(--sev-low); }
+
+    .finding-item > summary {
+      list-style: none;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 13px 16px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .finding-item > summary::-webkit-details-marker { display: none; }
+    .finding-item > summary:hover { background: var(--surface-2); }
+
+    .finding-item > summary::before {
+      content: "▾";
+      display: inline-block;
+      flex-shrink: 0;
+      margin-top: 1px;
+      font-size: 13px;
+      color: var(--ink-soft);
+      transform: rotate(-90deg);
+    }
+    .finding-item[open] > summary::before { transform: rotate(0deg); }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .finding-item > summary::before { transition: transform 0.2s ease; }
+      .finding-item::details-content {
+        interpolate-size: allow-keywords;
+        overflow: clip;
+        contain: layout;
+        transition: block-size 0.24s ease, content-visibility 0.24s ease;
+        transition-behavior: allow-discrete;
+      }
+      .finding-item:not([open])::details-content { block-size: 0; }
+    }
+
+    .finding-summary-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .finding-top-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .finding-title {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+
+    .finding-files {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-soft);
+      word-break: break-word;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .badge-critical { background: var(--sev-critical-bg); color: var(--sev-critical); }
+    .badge-high     { background: var(--sev-high-bg); color: var(--sev-high); }
+    .badge-medium   { background: var(--sev-medium-bg); color: var(--sev-medium); }
+    .badge-low      { background: var(--sev-low-bg); color: var(--sev-low); }
+    .badge-cat      { background: var(--surface-2); color: var(--ink-soft); border: 1px solid var(--border); text-transform: none; }
+    .badge-impact   { background: var(--accent-soft); color: var(--accent); text-transform: none; }
+
+    .finding-body {
+      padding: 0 16px 16px 36px;
+      border-top: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    @media (max-width: 600px) {
+      .finding-body { padding: 0 14px 14px 14px; }
+    }
+
+    .finding-section-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--ink-soft);
+      margin: 12px 0 4px;
+    }
+
+    .code-wrap { position: relative; }
+    .copy-code-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .copy-code-btn:hover { background: var(--surface-2); }
+
+    .finding-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      font-size: 12.5px;
+      color: var(--ink-soft);
+    }
+
+    .sim-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .sim-toggle input { accent-color: var(--accent); width: 15px; height: 15px; }
+
+    /* ---- Architecture Comparison Cards ---- */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin: 16px 0 24px;
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 720px) {
+      .arch-grid { grid-template-columns: 1fr; }
+    }
+    .arch-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      font-size: 13.5px;
+    }
+    .arch-card h4 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .arch-flow {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--code-bg);
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      white-space: pre-wrap;
+      line-height: 1.55;
+      margin: 0 0 10px;
+    }
+
+    /* ---- Design Improvements Visual Demos ---- */
+    .design-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 18px 0 28px;
+      font-family: var(--font-sans);
+    }
+    @media (max-width: 760px) {
+      .design-grid { grid-template-columns: 1fr; }
+    }
+    .design-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .design-card h4 { margin: 0; font-size: 15px; }
+    .design-card p { margin: 0; font-size: 13.5px; color: var(--ink-soft); line-height: 1.5; }
+
+    .contrast-demo {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .swatch-box {
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .swatch-sub {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: 4px;
+      opacity: 0.92;
+    }
+
+    .mock-ui {
+      background: #0d0e13;
+      color: #e8e8ec;
+      border: 1px solid #2a2a35;
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      font-size: 12.5px;
+    }
+    .mock-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      background: #171822;
+      border: 1px solid #2a2a35;
+      border-radius: 6px;
+    }
+    .mock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid #2ea043;
+      background: rgba(46, 160, 67, 0.18);
+      color: #6ee79c;
+    }
+    .mock-pill.off {
+      border-color: #3a3a4a;
+      background: #232430;
+      color: #9e9eb5;
+    }
+
+    .curve-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 5px;
+      height: 54px;
+      padding-top: 8px;
+    }
+    .curve-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+    .curve-bar {
+      width: 100%;
+      border-radius: 3px 3px 0 0;
+      background: linear-gradient(180deg, #e5b84b, #9a6e11);
+    }
+    .curve-lbl { font-size: 10px; color: #9e9eb5; font-family: var(--font-mono); }
+
+    /* ---- Interactive Score Simulator & Roadmap ---- */
+    .sim-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+      margin: 16px 0 22px;
+      font-family: var(--font-sans);
+    }
+    .sim-banner-score {
+      font-size: 14px;
+      font-weight: 650;
+    }
+    .sim-banner-score strong {
+      font-size: 20px;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .sim-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .roadmap-phase {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      font-family: var(--font-sans);
+    }
+    .roadmap-phase-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .roadmap-phase h3 { margin: 0; font-size: 15.5px; }
+    .roadmap-phase-meta { font-size: 12px; color: var(--ink-soft); font-weight: 600; }
+
+    .roadmap-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .roadmap-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      font-size: 13.5px;
+    }
+    .roadmap-item input {
+      margin-top: 3px;
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+    .roadmap-item.checked .roadmap-item-title {
+      text-decoration: line-through;
+      color: var(--ink-soft);
+    }
+    .roadmap-item-body { flex: 1; min-width: 0; }
+    .roadmap-item-title { font-weight: 600; display: block; }
+    .roadmap-item-sub { font-size: 12px; color: var(--ink-soft); display: block; margin-top: 2px; }
+    .roadmap-pts {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--good);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---- Metrics Table ---- */
+    .table-scroll {
+      overflow-x: auto;
+      margin: 14px 0 24px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+    }
+    th, td {
+      padding: 10px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-soft);
+      background: var(--surface-2);
+      font-weight: 700;
+    }
+    tr:last-child td { border-bottom: none; }
+    .num { font-variant-numeric: tabular-nums; text-align: right; }
+
+    .empty-results {
+      padding: 28px;
+      text-align: center;
+      color: var(--ink-soft);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-md);
+      font-family: var(--font-sans);
+      font-size: 14px;
+    }
+
+    footer.doc-footer {
+      margin-top: 64px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav class="toc" aria-label="Table of contents">
+      <div class="rail-score">
+        <div class="rail-score-label">Code Health</div>
+        <div class="rail-score-val" id="rail-score-val">71 / 100</div>
+        <div class="rail-score-sub" id="rail-score-sub">Baseline · Grade C+</div>
+      </div>
+
+      <p class="toc-title">Sections</p>
+      <ol>
+        <li><a href="#overview">1. Health Score &amp; Summary</a></li>
+        <li><a href="#strengths">2. What Works Well</a></li>
+        <li><a href="#findings">3. Interactive Findings (22)</a></li>
+        <li><a href="#architecture">4. Architecture &amp; Data Flow</a></li>
+        <li><a href="#design">5. UI &amp; Design Improvements</a></li>
+        <li><a href="#metrics">6. Codebase Hotspots</a></li>
+        <li><a href="#roadmap">7. Remediation Roadmap</a></li>
+      </ol>
+
+      <button type="button" class="theme-btn" data-theme-toggle>
+        <span class="icon-sun" aria-hidden="true">☀</span>
+        <span class="icon-moon" aria-hidden="true">☾</span>
+        <span data-theme-label>Switch theme</span>
+      </button>
+    </nav>
+
+    <main>
+      <div class="mobile-topbar">
+        <strong style="font-size: 14px;">Code Review · <span id="mobile-score-val">71/100</span></strong>
+        <button type="button" class="theme-btn" data-theme-toggle>
+          <span class="icon-sun" aria-hidden="true">☀</span>
+          <span class="icon-moon" aria-hidden="true">☾</span>
+          <span data-theme-label>Theme</span>
+        </button>
+      </div>
+
+      <header class="masthead">
+        <p class="eyebrow">Repository Code Review &amp; Architecture Audit</p>
+        <h1>Magic the Agent — Code Health Report</h1>
+        <p class="lede">
+          Full-stack review of <code>mnesler/magic-the-agent</code> covering Next.js 16 App Router,
+          Mastra agent &amp; 16 tools, Postgres/pgvector repositories, Clerk auth, UI/UX accessibility,
+          evals, and Cloud Run deployment.
+        </p>
+        <div class="meta">
+          <span><strong>Reviewed commit:</strong> <code>56eae1b</code></span>
+          <span><strong>Scope:</strong> ~8,412 LOC across <code>src/</code>, <code>evals/</code>, <code>db/</code>, <code>scripts/</code></span>
+          <span><strong>Findings:</strong> 22 verified (3 Critical, 7 High, 8 Medium, 4 Low/UX)</span>
+        </div>
+      </header>
+
+      <!-- 1. OVERVIEW & SCORE -->
+      <section id="overview">
+        <h2><span class="secnum">01</span> Code Health Score &amp; Executive Summary</h2>
+        <p>
+          <strong>Magic the Agent</strong> has unusually clear product architecture and engineering discipline
+          in its domain core: a single ownership-checked mutation chokepoint (<code>deck-service.ts</code>),
+          per-request active-deck pinning to prevent mid-stream bleed (<code>deck-context.ts</code>),
+          thoughtful separation of instant deck management vs. user-approved card diffs, and candid inline
+          rationale comments throughout.
+        </p>
+        <p>
+          What drags the overall health score to <strong>71 / 100</strong> is a cluster of production-hardening
+          gaps: concurrency/transaction edge cases (pool-starvation deadlock risk during auto-seed, TOCTOU
+          singleton bypasses, non-transactional decklist import), unbounded paid API exposure and rate-limiter
+          flaws, triple redundant client deck fetches, a broken lint script with zero unit tests, and an
+          out-of-sync <code>deploy.sh</code>.
+        </p>
+
+        <div class="score-hero" aria-label="Code Health Score breakdown">
+          <div class="gauge-wrap">
+            <svg class="gauge-svg" viewBox="0 0 160 160" role="img" aria-label="Overall code health score gauge">
+              <circle class="gauge-track" cx="80" cy="80" r="64" />
+              <circle class="gauge-fill" id="gauge-circle" cx="80" cy="80" r="64" stroke-dasharray="402.12" stroke-dashoffset="116.6" />
+              <text class="gauge-score" id="gauge-score-text" x="80" y="79" text-anchor="middle">71</text>
+              <text class="gauge-denom" x="80" y="102" text-anchor="middle">out of 100</text>
+            </svg>
+            <div class="grade-pill" id="grade-pill">Grade C+ · Solid Prototype</div>
+            <div class="gauge-caption" id="gauge-caption">
+              Check off fixes in the Findings or Roadmap below to simulate projected score gains.
+            </div>
+          </div>
+          <div class="dim-list" id="dimension-bars"></div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-num" style="color: var(--sev-critical);">3</div>
+            <div class="kpi-label">Critical Issues</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num" style="color: var(--sev-high);">7</div>
+            <div class="kpi-label">High Priority</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num" style="color: var(--sev-medium);">8</div>
+            <div class="kpi-label">Medium Priority</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-num" style="color: var(--sev-low);">4</div>
+            <div class="kpi-label">Low &amp; UX Polish</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. STRENGTHS -->
+      <section id="strengths">
+        <h2><span class="secnum">02</span> What Works Well</h2>
+        <p>Before refactoring anything, preserve the design decisions that already make this codebase cohesive:</p>
+        <div class="strengths-grid">
+          <div class="strength-card">
+            <strong>Single Ownership Chokepoint</strong>
+            <span>All deck mutations route through <code>src/lib/decks/deck-service.ts</code>, checking <code>owner_user_id</code> consistently with <code>FOR UPDATE OF p</code> locking on proposal resolution.</span>
+          </div>
+          <div class="strength-card">
+            <strong>Per-Request Active Deck Pinning</strong>
+            <span><code>deck-context.ts</code> pins <code>activeDeckId</code> once per chat turn and re-pins on mid-turn deck changes so concurrent sidebar switches never cause contradictory agent turns.</span>
+          </div>
+          <div class="strength-card">
+            <strong>Strong Postgres Indexing &amp; Retrieval Hybrid</strong>
+            <span><code>pg_trgm</code> GIN for fuzzy names, GIN on <code>color_identity</code> and <code>functional_tags</code>, partial index on <code>is_commander_eligible</code>, plus tag + semantic + EDHREC blended re-ranking.</span>
+          </div>
+          <div class="strength-card">
+            <strong>Real Eval &amp; Playwright Verification</strong>
+            <span>In-process deterministic LLM evals (25 cases, multi-turn flows, <code>EVAL_REPEAT</code> flake measurement, JUnit XML) plus real-browser Clerk-authenticated Playwright E2E scripts.</span>
+          </div>
+          <div class="strength-card">
+            <strong>Pragmatic Small-Model Guardrails</strong>
+            <span>Server-side deck size math (<code>sizeIfApproved</code>), once-per-turn proposal and <code>listDeckCards</code> deduplication, and <code>PostgresStore.init()</code> promise memoization show hard-won production lessons.</span>
+          </div>
+          <div class="strength-card">
+            <strong>High-Signal "Why" Comments</strong>
+            <span>Inline comments consistently explain failure modes and invariants (e.g., delete-first-then-decrement for <code>CHECK (qty &gt;= 1)</code>, portal hover clamping, <code>sendTail</code> char budgeting).</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. INTERACTIVE FINDINGS -->
+      <section id="findings" aria-labelledby="findings-heading">
+        <h2 id="findings-heading"><span class="secnum">03</span> Findings &amp; Code Improvements</h2>
+        <p>
+          Filter by severity or domain, search by filename or symbol, expand any finding for root-cause
+          analysis and copyable remediation code, or toggle <em>Simulate Fix</em> to see its effect on
+          the Code Health Score.
+        </p>
+
+        <div class="sim-banner" role="region" aria-label="Score simulator status">
+          <div class="sim-banner-score">
+            Projected Score: <strong id="sim-projected">71 / 100</strong>
+            <span id="sim-delta" style="margin-left: 6px; font-weight: 600; color: var(--ink-soft);">(Baseline — 0 of 22 fixes simulated)</span>
+          </div>
+          <div class="sim-actions">
+            <button type="button" class="btn-sm" id="btn-sim-quick">Simulate Quick Wins</button>
+            <button type="button" class="btn-sm" id="btn-sim-all">Simulate All Fixes</button>
+            <button type="button" class="btn-sm" id="btn-sim-reset">Reset</button>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-row">
+            <label for="finding-search" class="sr-only">Search findings</label>
+            <input
+              id="finding-search"
+              class="search-input"
+              type="search"
+              placeholder="Search findings, file paths, or symbols (e.g. pool, singleton, chat.tsx)..."
+            />
+            <div class="chip-group" role="group" aria-label="Filter by severity">
+              <button type="button" class="chip" data-sev="all" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-sev="critical" aria-pressed="false">Critical</button>
+              <button type="button" class="chip" data-sev="high" aria-pressed="false">High</button>
+              <button type="button" class="chip" data-sev="medium" aria-pressed="false">Medium</button>
+              <button type="button" class="chip" data-sev="low" aria-pressed="false">Low</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <div class="chip-group" role="group" aria-label="Filter by category">
+              <button type="button" class="chip" data-cat="all" aria-pressed="true">All Categories</button>
+              <button type="button" class="chip" data-cat="Correctness" aria-pressed="false">Correctness</button>
+              <button type="button" class="chip" data-cat="Security" aria-pressed="false">Security</button>
+              <button type="button" class="chip" data-cat="Performance" aria-pressed="false">Performance</button>
+              <button type="button" class="chip" data-cat="Architecture" aria-pressed="false">Architecture</button>
+              <button type="button" class="chip" data-cat="Ops & Testing" aria-pressed="false">Ops &amp; Testing</button>
+              <button type="button" class="chip" data-cat="UI & Design" aria-pressed="false">UI &amp; Design</button>
+            </div>
+          </div>
+
+          <div class="toolbar-meta">
+            <span id="results-count" aria-live="polite">Showing 22 of 22 findings</span>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button type="button" class="btn-sm" id="btn-toggle-all" data-toggle-all aria-expanded="false">
+                <span class="lbl-expand">Expand all</span>
+                <span class="lbl-collapse">Collapse all</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="findings-list" id="findings-container"></div>
+      </section>
+
+      <!-- 4. ARCHITECTURE & DATA FLOW -->
+      <section id="architecture">
+        <h2><span class="secnum">04</span> Architecture &amp; Data-Flow Improvements</h2>
+        <p>
+          Four structural refactors eliminate the majority of runtime fragility, DB contention, and
+          maintenance drag without changing the core stack.
+        </p>
+
+        <div class="arch-grid">
+          <div class="arch-card">
+            <h4><span class="badge badge-high">Before</span> Triple Client Deck Waterfall</h4>
+            <pre class="arch-flow">Deck change / Approval / Switch
+  ├─► ChatLayout  ──► GET /api/decks/active (only keeps id)
+  ├─► ChatSession ──► GET /api/decks/active (only keeps images)
+  └─► DeckPanel   ──► GET /api/decks/active + GET /api/decks
+  = 4 HTTP calls, 3 full deck hydrations per mutation</pre>
+            <p style="margin: 0; color: var(--ink-soft);">
+              Each sibling refetches independently, risking transient split-brain state between sidebar and chat hover images.
+            </p>
+          </div>
+          <div class="arch-card">
+            <h4><span class="badge badge-low">After</span> Lifted <code>DeckProvider</code> Context</h4>
+            <pre class="arch-flow">Deck change / Approval / Switch
+  └─► DeckProvider (in ChatLayout)
+        ├─► GET /api/decks/active (1x)
+        ├─► GET /api/decks (1x)
+        └─► Distributes { activeDeck, decks, cardImageMap }
+  = 2 HTTP calls (-50% DB load), atomic UI consistency</pre>
+            <p style="margin: 0; color: var(--ink-soft);">
+              Pass <code>activeDeck</code> directly from approve/quick-add POST responses (they already return <code>{ deck }</code>!) for <strong>0 extra GETs</strong> on card edits.
+            </p>
+          </div>
+
+          <div class="arch-card">
+            <h4><span class="badge badge-critical">Before</span> 3 Unbounded Pools + Lock-Inside-Pool</h4>
+            <pre class="arch-flow">10 Cloud Run instances × 3 pools × default max(10)
+  = up to 300 Postgres connections!
+getActiveDeck():
+  client = pool.connect() ──► advisory_xact_lock
+    └─► getCardByName() ──► pool.query() (2nd conn!)</pre>
+            <p style="margin: 0; color: var(--ink-soft);">
+              Pool exhaustion triggers self-deadlock on first-time user seeding and can saturate small Cloud SQL tiers.
+            </p>
+          </div>
+          <div class="arch-card">
+            <h4><span class="badge badge-low">After</span> Bounded Pools + Single-Client Transactions</h4>
+            <pre class="arch-flow">pool.ts: max=6, connectionTimeoutMillis=5000, error listener
+storage.ts: max=4  |  vector.ts: max=2  (≤ 12 conns/instance)
+getActiveDeck() &amp; importDecklist():
+  Batch resolve via getCardsByNames(client, names)
+  Single transaction on the SAME PoolClient</pre>
+            <p style="margin: 0; color: var(--ink-soft);">
+              Cuts peak connections by 60%, eliminates cross-connection deadlocks, and turns 100-query imports into 2 queries.
+            </p>
+          </div>
+        </div>
+
+        <h3>Decomposing the Two Monoliths</h3>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Current File</th>
+                <th class="num">LOC</th>
+                <th>Recommended Split</th>
+                <th>Key Win</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>src/app/chat/chat.tsx</code></td>
+                <td class="num">1,073</td>
+                <td><code>chat-session.tsx</code>, <code>message-bubble.tsx</code>, <code>tool-call-chip.tsx</code>, <code>thread-switcher.tsx</code>, <code>chat-input-form.tsx</code>, <code>chat-empty-state.tsx</code>, <code>chat-utils.ts</code></td>
+                <td>Isolates streaming renders, memoizes <code>autoLinkCardNames</code> + <code>DefaultChatTransport</code>, replaces 17 <code>any</code> casts with typed tool-part guards.</td>
+              </tr>
+              <tr>
+                <td><code>src/lib/decks/deck-service.ts</code></td>
+                <td class="num">838</td>
+                <td><code>deck-crud.ts</code>, <code>proposal-service.ts</code>, <code>deck-import.ts</code>, <code>deck-queries.ts</code></td>
+                <td>Clean transactional boundaries, shared <code>withTransaction(fn)</code> helper, testable pure validation rules.</td>
+              </tr>
+              <tr>
+                <td><code>src/lib/mastra/tools/fill-deck.ts</code></td>
+                <td class="num">426</td>
+                <td>Extract <code>src/lib/decks/fill-planner.ts</code> (pure strategy phases + pip-weighted basic land math)</td>
+                <td>Unit-testable fill math, enforces <code>maxPriceUsd</code> across Phase 2 combos, coalesces stacked basic lands.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5. UI & DESIGN IMPROVEMENTS -->
+      <section id="design">
+        <h2><span class="secnum">05</span> UI, UX &amp; Design Improvements</h2>
+        <p>
+          The app's dark Commander palette, git-diff proposals, and portal-clamped card previews establish a
+          strong visual identity. Addressing these six design and accessibility improvements will elevate it
+          from developer prototype to polished product.
+        </p>
+
+        <div class="design-grid">
+          <!-- Contrast -->
+          <div class="design-card">
+            <h4>1. Fix WCAG AA Contrast on Accent Buttons</h4>
+            <p>
+              <code>--accent: #b8860b</code> with white text measures <strong>3.35:1</strong> (fails WCAG AA 4.5:1)
+              on user bubbles, Send, Approve, and Landing CTA. Switch primary CTA text to deep obsidian
+              on warm gold, or darken the button surface to <code>#8f6500</code>.
+            </p>
+            <div class="contrast-demo">
+              <div class="swatch-box" style="background: #b8860b; color: #ffffff;">
+                Approve Changes
+                <span class="swatch-sub">Current: 3.35:1 ✗ Fail AA</span>
+              </div>
+              <div class="swatch-box" style="background: #d4a329; color: #12100b;">
+                Approve Changes
+                <span class="swatch-sub">Proposed: 8.6:1 ✓ AAA</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Goop Mode Toggle -->
+          <div class="design-card">
+            <h4>2. Make Goop Mode a First-Class Toggle</h4>
+            <p>
+              Currently Goop Mode is hidden behind typing <code>/goop</code> — once the empty state disappears,
+              nothing in the UI tells users how to enter or exit visual browsing mode. Add a persistent pill
+              toggle directly in the chat header or composer bar (keeping <code>/goop</code> as a power-user alias).
+            </p>
+            <div class="mock-ui">
+              <div class="mock-bar">
+                <span style="color: #9e9eb5; font-family: monospace;">Atraxa Superfriends ▾</span>
+                <div style="display: flex; gap: 6px; align-items: center;">
+                  <button type="button" class="mock-pill" id="demo-goop-toggle" aria-pressed="true">
+                    ✦ Goop Mode: ON
+                  </button>
+                  <span style="padding: 3px 8px; border: 1px solid #2a2a35; border-radius: 4px; color: #9e9eb5; font-size: 11px;">+ New</span>
+                </div>
+              </div>
+              <div id="demo-goop-hint" style="margin-top: 8px; font-size: 11.5px; color: #6ee79c;">
+                Visual browse active — replies return 6 Scryfall card images with one-click + Add.
+              </div>
+            </div>
+          </div>
+
+          <!-- Deck Panel Upgrade -->
+          <div class="design-card">
+            <h4>3. Deck Sidebar: <code>X/100</code> Progress, Mini Curve &amp; Quick Filter</h4>
+            <p>
+              <code>DeckPanel</code> currently shows only mainboard count (<code>Cards (99)</code>), no mana curve,
+              no total price, no filter input, and no way to remove a card without chatting. Adding a compact
+              telemetry header + inline filter makes 100-card decks effortless to scan.
+            </p>
+            <div class="mock-ui">
+              <div style="display: flex; justify-content: space-between; align-items: baseline;">
+                <strong>Atraxa, Praetors' Voice</strong>
+                <span style="font-family: monospace; color: #4ade80; font-weight: 700;">100 / 100 · $412</span>
+              </div>
+              <div class="curve-bars" aria-label="Sample mana curve preview">
+                <div class="curve-col"><div class="curve-bar" style="height: 22%;"></div><span class="curve-lbl">1</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 68%;"></div><span class="curve-lbl">2</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 92%;"></div><span class="curve-lbl">3</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 60%;"></div><span class="curve-lbl">4</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 35%;"></div><span class="curve-lbl">5</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 24%;"></div><span class="curve-lbl">6</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 15%;"></div><span class="curve-lbl">7+</span></div>
+              </div>
+              <div style="margin-top: 8px; display: flex; gap: 6px; align-items: center;">
+                <span style="flex: 1; background: #1f1f28; border: 1px solid #2a2a35; border-radius: 4px; padding: 4px 8px; color: #8888a0;">Filter 99 cards…</span>
+                <span style="font-size: 11px; color: #9e9eb5;">Avg CMC: 3.1</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Native Dialog & Styling System -->
+          <div class="design-card">
+            <h4>4. Native <code>&lt;dialog&gt;</code>, Escape-Dismiss Hover &amp; CSS Classes</h4>
+            <p>
+              Replace <code>CreateDeckModal</code>'s fixed <code>&lt;div&gt;</code> with native
+              <code>&lt;dialog&gt;</code> + <code>showModal()</code> (automatic focus trap, <code>::backdrop</code>,
+              top-layer stacking, and <code>Esc</code> dismiss). Add <code>Escape</code> dismissal to
+              <code>CardNameSpan</code> (WCAG 1.4.13), increase Goop <code>+</code> targets from 28px to 36–44px
+              with <code>aria-label</code>, and migrate repeated inline styles in <code>chat.tsx</code> into
+              semantic CSS modules or utility classes in <code>globals.css</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. CODEBASE HOTSPOTS -->
+      <section id="metrics">
+        <h2><span class="secnum">06</span> Codebase Metrics &amp; Complexity Hotspots</h2>
+        <p>Static measurements captured directly from the repository at commit <code>56eae1b</code>:</p>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric / File Hotspot</th>
+                <th class="num">Measured</th>
+                <th>Target</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Total source + eval LOC</td>
+                <td class="num">8,412</td>
+                <td>—</td>
+                <td>Compact, easy to reason about and refactor incrementally.</td>
+              </tr>
+              <tr>
+                <td>Largest file: <code>src/app/chat/chat.tsx</code></td>
+                <td class="num">1,073 LOC</td>
+                <td>&lt; 300 LOC</td>
+                <td>Contains 7 components, 17 <code>any</code> occurrences, inline styles.</td>
+              </tr>
+              <tr>
+                <td>2nd largest: <code>src/lib/decks/deck-service.ts</code></td>
+                <td class="num">838 LOC</td>
+                <td>&lt; 350 LOC</td>
+                <td>Split CRUD, Proposals, and Import into cohesive services.</td>
+              </tr>
+              <tr>
+                <td>3rd largest: <code>src/lib/mastra/tools/fill-deck.ts</code></td>
+                <td class="num">426 LOC</td>
+                <td>&lt; 250 LOC</td>
+                <td>Extract pure fill-planning logic for deterministic unit testing.</td>
+              </tr>
+              <tr>
+                <td>Explicit <code>any</code> occurrences in <code>src/</code></td>
+                <td class="num">57</td>
+                <td>&lt; 10</td>
+                <td>Top offenders: <code>chat.tsx</code> (17), <code>topic-gate.ts</code> (7), <code>deck-agent.ts</code> (7), <code>delete-confirmation.ts</code> (5).</td>
+              </tr>
+              <tr>
+                <td>Unit tests (pure logic, no DB/LLM)</td>
+                <td class="num">0</td>
+                <td>30+ cases</td>
+                <td>High-leverage pure functions currently have zero fast offline test coverage.</td>
+              </tr>
+              <tr>
+                <td>Lint check (<code>npm run lint</code>)</td>
+                <td class="num">Broken</td>
+                <td>Passing in CI</td>
+                <td>Next 16 removed <code>next lint</code>; needs ESLint 9 flat config + GitHub Actions.</td>
+              </tr>
+              <tr>
+                <td>Tracked build/scratch artifacts</td>
+                <td class="num">2 files</td>
+                <td>0</td>
+                <td><code>tsconfig.tsbuildinfo</code> (due to <code>.gitignore</code> typo) + <code>kimik3_plan.md</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 7. REMEDIATION ROADMAP -->
+      <section id="roadmap">
+        <h2><span class="secnum">07</span> Prioritized Remediation Roadmap</h2>
+        <p>
+          Track progress directly below — checked items persist in <code>localStorage</code> and sync with
+          the live Code Health Score simulator above.
+        </p>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
+          <button type="button" class="btn-sm" id="btn-export-md">Copy Markdown Checklist</button>
+          <span id="export-status" style="font-family: var(--font-sans); font-size: 12.5px; color: var(--good); align-self: center;" aria-live="polite"></span>
+        </div>
+
+        <div id="roadmap-container"></div>
+      </section>
+
+      <footer class="doc-footer">
+        <span>Generated for <code>mnesler/magic-the-agent</code> · Styled to match <code>docs/how-it-works.html</code></span>
+        <span>Zero external runtime dependencies · Works offline</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="./code-review.js" defer></script>
+</body>
+</html>
