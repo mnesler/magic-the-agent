@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test 'src/**/*.test.ts'",
+    "ci": "node scripts/ci.mjs",
     "mastra:dev": "mastra dev",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:ingest": "tsx scripts/ingest-cards.ts",

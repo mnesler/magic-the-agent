@@ -17,6 +17,7 @@ npm run build        # Production build
 npm run typecheck    # TypeScript check (tsc --noEmit)
 npm run lint         # ESLint 9 flat config
 npm test             # Fast offline unit tests (node:test via tsx)
+npm run ci           # Full local CI gate (typecheck + lint + test + build)
 npm run mastra:dev   # Mastra Studio (agent debugger) → http://localhost:4111
 npm run db:migrate   # Apply db/migrations/*.sql (idempotent, ordered)
 npm run db:ingest    # Scryfall bulk ingest into mta_cards

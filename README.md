@@ -70,6 +70,7 @@ and checks ownership, so no tool or route can touch a deck the user doesn't own.
 Fast offline checks (no DB or API keys needed):
 
 ```bash
+npm run ci          # full local CI gate: typecheck + lint + unit tests + build
 npm run typecheck
 npm run lint
 npm test
