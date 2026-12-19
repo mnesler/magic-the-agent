@@ -50,11 +50,25 @@ export function RenameDeleteControls({
   };
 
   if (renaming) {
+    const cancelRename = () => {
+      setRenaming(false);
+      setName(deck.name);
+    };
     return (
-      <div style={{ display: "flex", gap: "0.25rem", marginBottom: "0.5rem" }}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submitRename();
+        }}
+        style={{ display: "flex", gap: "0.25rem", marginBottom: "0.5rem" }}
+      >
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") cancelRename();
+          }}
+          aria-label="Deck name"
           autoFocus
           style={{
             flex: 1,
@@ -67,14 +81,36 @@ export function RenameDeleteControls({
           }}
         />
         <button
-          type="button"
-          onClick={submitRename}
+          type="submit"
           disabled={busy}
-          style={{ background: "var(--accent)", color: "white", border: "none", borderRadius: "4px", padding: "0.25rem 0.5rem", fontSize: "0.75rem" }}
+          style={{
+            background: "var(--accent)",
+            color: "var(--accent-ink)",
+            border: "none",
+            borderRadius: "4px",
+            padding: "0.25rem 0.5rem",
+            fontSize: "0.75rem",
+            fontWeight: 600,
+          }}
         >
           Save
         </button>
-      </div>
+        <button
+          type="button"
+          onClick={cancelRename}
+          disabled={busy}
+          style={{
+            background: "transparent",
+            color: "var(--text-muted)",
+            border: "1px solid var(--border)",
+            borderRadius: "4px",
+            padding: "0.25rem 0.45rem",
+            fontSize: "0.75rem",
+          }}
+        >
+          Cancel
+        </button>
+      </form>
     );
   }
 

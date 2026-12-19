@@ -2,10 +2,11 @@
 
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { UIMessage } from "ai";
+import type { DeckDetail } from "@/lib/decks/types";
 import { CardNameSpan } from "@/components/card-name-span";
 import { GoopCardGrid, type GoopCardResult } from "@/components/goop-card-grid";
 import { DeckProposalCard, type DeckProposalOutput } from "@/components/deck-proposal-card";
@@ -86,12 +87,12 @@ function seedSeenToolKeys(messages: UIMessage[]): Set<string> {
 
 export function Chat({
   userId,
-  activeDeckId,
+  activeDeck,
   onDeckChange,
 }: {
   userId: string;
-  activeDeckId: string | null;
-  onDeckChange?: () => void;
+  activeDeck: DeckDetail | null;
+  onDeckChange?: (updatedDeck?: DeckDetail) => void;
 }) {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [initialMessages, setInitialMessages] = useState<UIMessage[] | null>(null);
@@ -157,7 +158,7 @@ export function Chat({
       userId={userId}
       threadId={threadId}
       initialMessages={initialMessages}
-      activeDeckId={activeDeckId}
+      activeDeck={activeDeck}
       onDeckChange={onDeckChange}
       onSwitchThread={switchThread}
       onNewThread={newThread}
@@ -169,7 +170,7 @@ function ChatSession({
   userId,
   threadId,
   initialMessages,
-  activeDeckId,
+  activeDeck,
   onDeckChange,
   onSwitchThread,
   onNewThread,
@@ -177,8 +178,8 @@ function ChatSession({
   userId: string;
   threadId: string;
   initialMessages: UIMessage[];
-  activeDeckId: string | null;
-  onDeckChange?: () => void;
+  activeDeck: DeckDetail | null;
+  onDeckChange?: (updatedDeck?: DeckDetail) => void;
   onSwitchThread: (id: string) => void;
   onNewThread: () => void;
 }) {
@@ -188,48 +189,39 @@ function ChatSession({
       window.localStorage.getItem(`${GOOP_KEY_PREFIX}${userId}`) === "1",
   );
   const [goopBanner, setGoopBanner] = useState<string | null>(null);
+  const goopBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenToolKeys = useRef<Set<string>>(seedSeenToolKeys(initialMessages));
 
-  // Deck-wide name -> imageUrl snapshot, independent of any single
-  // message's tool results -- lets CardNameSpan hover fire for a card the
-  // model mentions from its own knowledge of the loaded deck (e.g. "your
-  // curve is heavy because of X and Y"), not just cards a tool call in
-  // that same turn happened to return. Refetched on deck switch
-  // (activeDeckId change) and after any card-added event (quick-add,
-  // proposal approval) via the wrapped onCardAdded below.
-  const [deckCardImages, setDeckCardImages] = useState<Map<string, string>>(new Map());
-  const refreshDeckCardImages = useCallback(async () => {
-    try {
-      const res = await fetch("/api/decks/active");
-      if (!res.ok) return;
-      const data = await res.json();
-      const deck = data?.deck;
-      if (!deck) {
-        setDeckCardImages(new Map());
-        return;
-      }
-      const map = new Map<string, string>();
-      for (const c of deck.commanders ?? []) {
-        if (c?.name && c?.imageUrl) map.set(String(c.name).toLowerCase(), c.imageUrl);
-      }
-      for (const entry of deck.cards ?? []) {
-        const c = entry?.card;
-        if (c?.name && c?.imageUrl) map.set(String(c.name).toLowerCase(), c.imageUrl);
-      }
-      setDeckCardImages(map);
-    } catch {
-      // keep the last known snapshot
-    }
+  useEffect(() => {
+    return () => {
+      if (goopBannerTimerRef.current) clearTimeout(goopBannerTimerRef.current);
+    };
   }, []);
 
-  useEffect(() => {
-    refreshDeckCardImages();
-  }, [activeDeckId, refreshDeckCardImages]);
+  const activeDeckId = activeDeck?.id ?? null;
 
-  const onCardAdded = useCallback(() => {
-    onDeckChange?.();
-    refreshDeckCardImages();
-  }, [onDeckChange, refreshDeckCardImages]);
+  // Derived synchronously from the lifted activeDeck snapshot (shared with
+  // DeckPanel via ChatLayout) -- eliminates a redundant /api/decks/active
+  // request on every deck switch or card edit.
+  const deckCardImages = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!activeDeck) return map;
+    for (const c of activeDeck.commanders ?? []) {
+      if (c?.name && c?.imageUrl) map.set(c.name.toLowerCase(), c.imageUrl);
+    }
+    for (const entry of activeDeck.cards ?? []) {
+      const c = entry?.card;
+      if (c?.name && c?.imageUrl) map.set(c.name.toLowerCase(), c.imageUrl);
+    }
+    return map;
+  }, [activeDeck]);
+
+  const onCardAdded = useCallback(
+    (updatedDeck?: DeckDetail) => {
+      onDeckChange?.(updatedDeck);
+    },
+    [onDeckChange],
+  );
 
   const { messages, sendMessage, status, error, stop, regenerate } = useChat<UIMessage>({
     id: threadId,
@@ -317,7 +309,8 @@ function ChatSession({
     setGoopMode(value);
     window.localStorage.setItem(`${GOOP_KEY_PREFIX}${userId}`, value ? "1" : "0");
     setGoopBanner(`Goop Mode: ${value ? "ON" : "OFF"}`);
-    setTimeout(() => setGoopBanner(null), 2000);
+    if (goopBannerTimerRef.current) clearTimeout(goopBannerTimerRef.current);
+    goopBannerTimerRef.current = setTimeout(() => setGoopBanner(null), 2000);
   };
 
   const submit = (text: string) => {
@@ -439,6 +432,7 @@ function ChatSession({
             }}
           >
             <span
+              className="thinking-dot"
               style={{
                 display: "inline-block",
                 width: "8px",
@@ -696,7 +690,7 @@ function ChatInputForm({
           disabled={!input.trim()}
           style={{
             background: "var(--accent)",
-            color: "white",
+            color: "var(--accent-ink)",
             border: "none",
             padding: "0.75rem 1.5rem",
             borderRadius: "6px",
@@ -830,9 +824,9 @@ const MessageBubble = memo(function MessageBubble({
 }: {
   message: UIMessage;
   activeDeckId: string | null;
-  onCardAdded?: () => void;
+  onCardAdded?: (updatedDeck?: DeckDetail) => void;
   // name(lowercase) -> imageUrl for every card currently in the active
-  // deck, refreshed on deck switch/approve/quick-add (see ChatSession).
+  // deck, derived from the lifted activeDeck snapshot in ChatLayout.
   // Covers hover for cards the model mentions from its own knowledge of
   // the loaded deck, with no fresh tool call in this message to source an
   // image from.
@@ -946,7 +940,7 @@ const MessageBubble = memo(function MessageBubble({
         <div
           style={{
             background: isUser ? "var(--accent)" : "var(--bg-elev)",
-            color: isUser ? "white" : "var(--text)",
+            color: isUser ? "var(--accent-ink)" : "var(--text)",
             padding: "0.75rem 1rem",
             borderRadius: "8px",
             border: isUser ? "none" : "1px solid var(--border)",

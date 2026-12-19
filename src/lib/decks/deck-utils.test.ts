@@ -59,11 +59,30 @@ describe("delete-confirmation & auto-link-cards", () => {
   it("recognizes explicit confirmation and rejects hedged replies", () => {
     const asked = [
       { role: "user", content: "Delete my deck" },
-      { role: "assistant", content: "Are you sure you want to delete Eval Deck? Reply yes to confirm." },
+      { role: "assistant", content: 'Are you sure you want to delete "Eval Deck"? Reply yes to confirm.' },
     ];
-    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "yes, delete it" }]), true);
-    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "yes, wait actually don't" }]), false);
-    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "no, keep it" }]), false);
+    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "yes, delete it" }], "Eval Deck"), true);
+    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "yes, wait actually don't" }], "Eval Deck"), false);
+    assert.equal(userConfirmedDeletion([...asked, { role: "user", content: "no, keep it" }], "Eval Deck"), false);
+  });
+
+  it("ignores stale dry-runs from earlier turns and mismatched deck names", () => {
+    const staleHistory = [
+      { role: "user", content: "Delete my deck" },
+      { role: "assistant", content: [{ type: "tool-call", toolName: "deleteDeck" }] },
+      { role: "assistant", content: 'Are you sure you want to delete "Deck A"? Reply yes to confirm.' },
+      { role: "user", content: "no, keep it" },
+      { role: "assistant", content: "Okay, keeping Deck A. Want me to check your mana base?" },
+      { role: "user", content: "yes" },
+    ];
+    assert.equal(userConfirmedDeletion(staleHistory, "Deck A"), false);
+
+    const wrongDeck = [
+      { role: "user", content: "Delete Deck A" },
+      { role: "assistant", content: 'Are you sure you want to delete "Deck A"? Reply yes to confirm.' },
+      { role: "user", content: "yes" },
+    ];
+    assert.equal(userConfirmedDeletion(wrongDeck, "Deck B"), false);
   });
 
   it("auto-links unbolded card names without double-wrapping bold or code spans", () => {

@@ -2,39 +2,109 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Show, UserButton } from "@clerk/nextjs";
+import type { DeckDetail, DeckSummary } from "@/lib/decks/types";
 import { Chat } from "./chat";
 import { DeckPanel } from "@/components/deck-panel/deck-panel";
 
 export function ChatLayout({ userId }: { userId: string }) {
-  const [refreshKey, setRefreshKey] = useState(0);
-  // Single source of truth for the active deck id -- the chat pane's
-  // proposal/quick-add buttons POST against it, so it must track every way
-  // the active deck can change: panel switches, agent tools, approvals.
-  const [activeDeckId, setActiveDeckId] = useState<string | null>(null);
+  // Single source of truth for the user's decks and active deck -- shared by
+  // DeckPanel and Chat (for activeDeckId + card-hover images) so every deck
+  // switch or approval does 1 coordinated fetch instead of 3 redundant ones.
+  const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [activeDeck, setActiveDeck] = useState<DeckDetail | null | undefined>(undefined);
+  const [loadError, setLoadError] = useState(false);
   // Mobile only: the deck panel renders as an off-canvas drawer (see
   // .deck-panel in globals.css); on desktop this state has no effect.
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const refreshDeckState = useCallback(async () => {
-    setRefreshKey((k) => k + 1);
+    setLoadError(false);
     try {
-      const res = await fetch("/api/decks/active");
-      const data = res.ok ? await res.json() : null;
-      setActiveDeckId(data?.deck?.id ?? null);
+      const [decksRes, activeRes] = await Promise.all([
+        fetch("/api/decks"),
+        fetch("/api/decks/active"),
+      ]);
+      if (!decksRes.ok || !activeRes.ok) {
+        setLoadError(true);
+        return;
+      }
+      let { decks: deckList } = (await decksRes.json()) as { decks: DeckSummary[] };
+      const { deck } = (await activeRes.json()) as { deck: DeckDetail | null };
+      // First-ever load for a user races these two requests: /api/decks/active
+      // auto-seeds a deck row if none exists yet, but the parallel /api/decks
+      // list query can complete before that seed transaction commits and see
+      // nothing. Refetch the summary list once if that happened.
+      if (deckList.length === 0 && deck) {
+        const retryRes = await fetch("/api/decks");
+        if (retryRes.ok) {
+          deckList = ((await retryRes.json()) as { decks: DeckSummary[] }).decks;
+        }
+      }
+      setDecks(deckList);
+      setActiveDeck(deck);
     } catch {
-      // keep the last known id
+      setLoadError(true);
     }
   }, []);
 
+  // When an approve or quick-add POST already returns the updated DeckDetail,
+  // apply it directly to state with 0 extra GET round trips.
+  const handleDeckChange = useCallback(
+    (updatedDeck?: DeckDetail) => {
+      if (!updatedDeck) {
+        void refreshDeckState();
+        return;
+      }
+      setActiveDeck((prev) => (prev && prev.id === updatedDeck.id ? updatedDeck : prev));
+      const newCount = updatedDeck.cards.reduce((sum, e) => sum + e.qty, 0);
+      setDecks((prev) =>
+        prev.map((d) =>
+          d.id === updatedDeck.id
+            ? { ...d, name: updatedDeck.name, cardCount: newCount, updatedAt: updatedDeck.updatedAt }
+            : d,
+        ),
+      );
+    },
+    [refreshDeckState],
+  );
+
   useEffect(() => {
-    refreshDeckState();
-  }, [refreshDeckState]);
+    let active = true;
+    Promise.all([fetch("/api/decks"), fetch("/api/decks/active")])
+      .then(async ([decksRes, activeRes]) => {
+        if (!active) return;
+        if (!decksRes.ok || !activeRes.ok) {
+          setLoadError(true);
+          return;
+        }
+        let { decks: deckList } = (await decksRes.json()) as { decks: DeckSummary[] };
+        const { deck } = (await activeRes.json()) as { deck: DeckDetail | null };
+        if (deckList.length === 0 && deck) {
+          const retryRes = await fetch("/api/decks");
+          if (retryRes.ok) {
+            deckList = ((await retryRes.json()) as { decks: DeckSummary[] }).decks;
+          }
+        }
+        if (!active) return;
+        setDecks(deckList);
+        setActiveDeck(deck);
+      })
+      .catch(() => {
+        if (active) setLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <>
       <DeckPanel
         className={`deck-panel${drawerOpen ? " open" : ""}`}
-        refreshKey={refreshKey}
+        decks={decks}
+        activeDeck={activeDeck}
+        loadError={loadError}
+        onRetry={refreshDeckState}
         onDeckStateChange={refreshDeckState}
       />
       {drawerOpen && (
@@ -84,7 +154,11 @@ export function ChatLayout({ userId }: { userId: string }) {
           </Show>
         </header>
         <div style={{ flex: 1, overflow: "hidden" }}>
-          <Chat userId={userId} activeDeckId={activeDeckId} onDeckChange={refreshDeckState} />
+          <Chat
+            userId={userId}
+            activeDeck={activeDeck ?? null}
+            onDeckChange={handleDeckChange}
+          />
         </div>
       </div>
     </>

@@ -1,7 +1,7 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 import type { RequestContext } from "@mastra/core/request-context";
-import { deleteDeck, getActiveDeck } from "@/lib/decks/deck-service";
+import { deleteDeck, getActiveDeckReadOnly } from "@/lib/decks/deck-service";
 import { getUserId, pinActiveDeck, type ChatRequestContext } from "@/lib/mastra/deck-context";
 import { userConfirmedDeletion } from "@/lib/decks/delete-confirmation";
 import { resolveDeckByName } from "./deck-resolution";
@@ -37,7 +37,8 @@ export const deleteDeckTool = createTool({
     }
 
     // The model sometimes repeats the dry run after an explicit "yes"; the conversation is the source of truth.
-    const confirmed = confirm === true || userConfirmedDeletion(agent?.messages);
+    const confirmed =
+      confirm === true || userConfirmedDeletion(agent?.messages, resolved.deck.name);
 
     if (!confirmed) {
       return {
@@ -51,9 +52,10 @@ export const deleteDeckTool = createTool({
 
     try {
       await deleteDeck(resolved.deck.id, userId);
-      // deleteDeck re-established a fallback active deck (or none is left);
-      // re-pin so later tool calls in this turn see the right deck.
-      const nowActive = await getActiveDeck(userId);
+      // Read the fallback active deck WITHOUT auto-seeding -- calling
+      // getActiveDeck() here would immediately recreate the Atraxa sample
+      // deck when the user deletes their last deck.
+      const nowActive = await getActiveDeckReadOnly(userId);
       pinActiveDeck(ctx, nowActive?.id ?? null);
       return {
         deleted: true,

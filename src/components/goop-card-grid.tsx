@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { DeckDetail } from "@/lib/decks/types";
 
 export interface GoopCardResult {
   cardId: string;
@@ -21,7 +22,7 @@ export function GoopCardGrid({
   results: GoopCardResult[];
   deckId: string | null;
   message?: string;
-  onAdded?: () => void;
+  onAdded?: (updatedDeck?: DeckDetail) => void;
 }) {
   if (results.length === 0) {
     return (
@@ -54,7 +55,7 @@ function GoopCard({
 }: {
   card: GoopCardResult;
   deckId: string | null;
-  onAdded?: () => void;
+  onAdded?: (updatedDeck?: DeckDetail) => void;
 }) {
   const [state, setState] = useState<"idle" | "adding" | "added" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -76,8 +77,9 @@ function GoopCard({
         setState("error");
         return;
       }
+      const data = (await res.json().catch(() => null)) as { deck?: DeckDetail } | null;
       setState("added");
-      onAdded?.();
+      onAdded?.(data?.deck);
     } catch {
       setErrorMsg("Network error — try again");
       setState("error");

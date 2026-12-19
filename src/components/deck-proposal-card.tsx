@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CardNameSpan } from "@/components/card-name-span";
+import type { DeckDetail } from "@/lib/decks/types";
 
 export interface ProposalCardEntry {
   cardId: string;
@@ -39,9 +40,11 @@ export function DeckProposalCard({
 }: {
   output: DeckProposalOutput;
   activeDeckId: string | null;
-  onApproved?: () => void;
+  onApproved?: (updatedDeck?: DeckDetail) => void;
 }) {
-  const [state, setState] = useState<ResolutionState>("checking");
+  const [state, setState] = useState<ResolutionState>(
+    output.proposalId && (output.deckId ?? activeDeckId) ? "checking" : "pending",
+  );
   const [justResolved, setJustResolved] = useState<"approved" | "rejected" | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -60,10 +63,7 @@ export function DeckProposalCard({
   // frozen in the message only reflects the moment it was created.
   useEffect(() => {
     let cancelled = false;
-    if (!proposalId || !deckId) {
-      setState("pending");
-      return;
-    }
+    if (!proposalId || !deckId) return;
     fetch(`/api/decks/${deckId}/proposals/${proposalId}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -80,7 +80,6 @@ export function DeckProposalCard({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [proposalId, deckId]);
 
   if (!output.hasDeck) {
@@ -132,9 +131,13 @@ export function DeckProposalCard({
         }
         return;
       }
+      const data =
+        action === "approve"
+          ? ((await res.json().catch(() => null)) as { deck?: DeckDetail } | null)
+          : null;
       setState(action === "approve" ? "approved" : "rejected");
       setJustResolved(action === "approve" ? "approved" : "rejected");
-      if (action === "approve") onApproved?.();
+      if (action === "approve") onApproved?.(data?.deck);
     } catch {
       setState("pending");
       setErrorMsg(`Network error — could not ${action}. Try again.`);
@@ -212,9 +215,9 @@ export function DeckProposalCard({
       )}
 
       <div style={{ fontFamily: "monospace", fontSize: "0.85rem", marginBottom: rejected.length ? "0.35rem" : "0.5rem" }}>
-        {removes.map((r) => (
+        {removes.map((r, i) => (
           <div
-            key={`rm-${r.cardId}`}
+            key={`rm-${r.cardId}-${i}`}
             style={{
               background: "var(--diff-remove-bg)",
               border: "1px solid var(--diff-remove-border)",
@@ -235,9 +238,9 @@ export function DeckProposalCard({
             )}
           </div>
         ))}
-        {adds.map((a) => (
+        {adds.map((a, i) => (
           <div
-            key={`add-${a.cardId}`}
+            key={`add-${a.cardId}-${i}`}
             style={{
               background: "var(--diff-add-bg)",
               border: "1px solid var(--diff-add-border)",
@@ -293,7 +296,7 @@ export function DeckProposalCard({
             style={{
               flex: 1,
               background: "var(--accent)",
-              color: "white",
+              color: "var(--accent-ink)",
               border: "none",
               borderRadius: "6px",
               padding: "0.4rem",

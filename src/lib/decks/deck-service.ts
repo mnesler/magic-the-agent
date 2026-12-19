@@ -3,7 +3,6 @@ import { pool } from "@/lib/db/pool";
 import {
   canHaveAnyNumber,
   getCardById,
-  getCardByName,
   getCardsByIds,
   getCardsByNames,
   isCommanderEligible,
@@ -450,6 +449,15 @@ export async function getActiveDeck(userId: string): Promise<DeckDetail | null> 
   }
 }
 
+export async function getActiveDeckReadOnly(userId: string): Promise<DeckDetail | null> {
+  const { rows } = await pool.query(
+    `SELECT deck_id FROM mta_active_deck WHERE user_id = $1`,
+    [userId],
+  );
+  if (rows.length === 0) return null;
+  return getDeckDetail(rows[0].deck_id);
+}
+
 export async function proposeChanges(args: {
   deckId: string;
   userId: string;
@@ -467,7 +475,12 @@ export async function proposeChanges(args: {
     throw new ForbiddenError("You do not own this deck");
   }
   const commanderIds = new Set(deck.commanders.map((c) => c.id));
-  const mainboardQty = new Map(deck.cards.map((e) => [e.card.id, e.qty]));
+  // Keep pre-proposal mainboard quantities immutable so removes validate
+  // strictly against what is actually in the deck today, never against
+  // cards being added in the same batch.
+  const initialMainboardQty = new Map(deck.cards.map((e) => [e.card.id, e.qty]));
+  const seenSingletonAdds = new Set<string>();
+  const acceptedAddByCardId = new Map<string, RawProposalEntry>();
 
   const addCardMap = await getCardsByIds(args.adds.map((a) => a.cardId));
   const rejectedAdds: { cardId: string; reason: string }[] = [];
@@ -483,7 +496,7 @@ export async function proposeChanges(args: {
       continue;
     }
     const anyNumber = canHaveAnyNumber(card);
-    if (mainboardQty.has(card.id) && !anyNumber) {
+    if (!anyNumber && (initialMainboardQty.has(card.id) || seenSingletonAdds.has(card.id))) {
       rejectedAdds.push({
         cardId: add.cardId,
         reason: "Already in the deck (singleton)",
@@ -504,23 +517,31 @@ export async function proposeChanges(args: {
       reason = reason ? `${reason} (clamped to 1 copy: singleton)` : "clamped to 1 copy: singleton";
       qty = 1;
     }
-    acceptedAdds.push({ cardId: card.id, qty, reason });
-    // Mark a singleton as now-present so a LATER duplicate entry for the
-    // same card in THIS batch is rejected too -- mainboardQty otherwise
-    // only reflects the deck as it was before this call, so two entries
-    // for a card neither owned yet both pass the check above independently
-    // and both land in acceptedAdds, letting a singleton reach qty 2 on
-    // approval. Any-number cards (basics etc.) are exempt: duplicate
-    // entries for those are legitimate (each applies as its own qty
-    // increment on approval) and must keep accumulating, not collapse.
-    if (!anyNumber) mainboardQty.set(card.id, qty);
+
+    if (anyNumber) {
+      // Coalesce stacked basic/any-number entries (e.g. carried-over + newly
+      // added Mountains from fill-deck) into one proposal line with summed qty.
+      const existing = acceptedAddByCardId.get(card.id);
+      if (existing) {
+        existing.qty = clampQty((existing.qty ?? 1) + qty);
+        if (!existing.reason && reason) existing.reason = reason;
+        continue;
+      }
+      const entry: RawProposalEntry = { cardId: card.id, qty, reason };
+      acceptedAddByCardId.set(card.id, entry);
+      acceptedAdds.push(entry);
+    } else {
+      seenSingletonAdds.add(card.id);
+      acceptedAdds.push({ cardId: card.id, qty, reason });
+    }
   }
 
+  const remainingRemoveQty = new Map(initialMainboardQty);
   const rejectedRemoves: { cardId: string; reason: string }[] = [];
   const acceptedRemoves: RawProposalEntry[] = [];
   for (const remove of args.removes) {
-    const currentQty = mainboardQty.get(remove.cardId);
-    if (currentQty === undefined) {
+    const availableQty = remainingRemoveQty.get(remove.cardId);
+    if (availableQty === undefined || availableQty <= 0) {
       rejectedRemoves.push({
         cardId: remove.cardId,
         reason: commanderIds.has(remove.cardId)
@@ -529,9 +550,10 @@ export async function proposeChanges(args: {
       });
       continue;
     }
-    // Omitted qty = remove ALL copies; explicit qty is clamped to what's
-    // actually there so approve is deterministic.
-    const qty = Math.min(clampQty(remove.qty, currentQty), currentQty);
+    // Omitted qty = remove ALL remaining copies; explicit qty is clamped to
+    // what's left so duplicate remove entries in one batch cannot over-remove.
+    const qty = Math.min(clampQty(remove.qty, availableQty), availableQty);
+    remainingRemoveQty.set(remove.cardId, availableQty - qty);
     acceptedRemoves.push({ cardId: remove.cardId, qty, reason: remove.reason });
   }
 
@@ -654,17 +676,37 @@ export async function approveProposal(
       userId,
       expectedDeckId,
     );
+    // Serialize deck-card writes against concurrent quickAddCard calls so a
+    // singleton card added while this proposal was pending can never reach qty 2.
+    await client.query(`SELECT id FROM mta_decks WHERE id = $1 FOR UPDATE`, [deckId]);
+
+    const addCards = await getCardsByIds(
+      proposal.adds.map((a) => a.cardId),
+      client,
+    );
 
     for (const add of proposal.adds) {
-      // The role guard makes a freak conflict against a commander row a
-      // no-op instead of corrupting its qty.
-      await client.query(
-        `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', $3)
-         ON CONFLICT (deck_id, card_id) DO UPDATE
-           SET qty = mta_deck_cards.qty + EXCLUDED.qty
-           WHERE mta_deck_cards.role = 'mainboard'`,
-        [deckId, add.cardId, add.qty ?? 1],
-      );
+      const card = addCards.get(add.cardId);
+      const allowStack = card ? canHaveAnyNumber(card) : false;
+      if (allowStack) {
+        // The role guard makes a freak conflict against a commander row a
+        // no-op instead of corrupting its qty.
+        await client.query(
+          `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', $3)
+           ON CONFLICT (deck_id, card_id) DO UPDATE
+             SET qty = mta_deck_cards.qty + EXCLUDED.qty
+             WHERE mta_deck_cards.role = 'mainboard'`,
+          [deckId, add.cardId, clampQty(add.qty)],
+        );
+      } else {
+        // Singletons never increment past 1 on conflict (e.g. if quick-added
+        // while this proposal was pending).
+        await client.query(
+          `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', 1)
+           ON CONFLICT (deck_id, card_id) DO NOTHING`,
+          [deckId, add.cardId],
+        );
+      }
     }
     for (const remove of proposal.removes) {
       // Delete-first, decrement-second: decrementing to 0 would trip the
@@ -727,38 +769,58 @@ export async function quickAddCard(args: {
   userId: string;
   cardId: string;
 }): Promise<DeckDetail> {
-  const deck = await getDeckDetail(args.deckId);
-  if (deck.ownerUserId !== args.userId) {
-    throw new ForbiddenError("You do not own this deck");
-  }
   const card = await requireCard(args.cardId);
-  const commanderIds = new Set(deck.commanders.map((c) => c.id));
-  const inMainboard = deck.cards.some((e) => e.card.id === card.id);
-  if (commanderIds.has(card.id)) {
-    throw new ValidationError("Already the commander");
-  }
-  if (inMainboard && !canHaveAnyNumber(card)) {
-    throw new ValidationError("Already in the deck");
-  }
-  if (!isWithinColorIdentity(card, deck.colorIdentity)) {
-    throw new ValidationError("Outside the commander's color identity");
-  }
+  const anyNumber = canHaveAnyNumber(card);
 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    const { rows: deckRows } = await client.query(
+      `SELECT id, owner_user_id FROM mta_decks WHERE id = $1 FOR UPDATE`,
+      [args.deckId],
+    );
+    if (deckRows.length === 0) throw new NotFoundError("Deck not found");
+    if (deckRows[0].owner_user_id !== args.userId) {
+      throw new ForbiddenError("You do not own this deck");
+    }
+
+    const cardRows = await loadDeckCardRows(client, args.deckId);
+    const commanderIds = new Set(
+      cardRows.filter((r) => r.role === "commander").map((r) => r.cardId),
+    );
+    if (commanderIds.has(card.id)) {
+      throw new ValidationError("Already the commander");
+    }
+    const commanderMap = await getCardsByIds(Array.from(commanderIds), client);
+    const colorIdentity = getColorIdentity(Array.from(commanderMap.values()));
+    if (!isWithinColorIdentity(card, colorIdentity)) {
+      throw new ValidationError("Outside the commander's color identity");
+    }
+
+    if (anyNumber) {
+      await client.query(
+        `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', 1)
+         ON CONFLICT (deck_id, card_id) DO UPDATE
+           SET qty = mta_deck_cards.qty + 1
+           WHERE mta_deck_cards.role = 'mainboard'`,
+        [args.deckId, card.id],
+      );
+    } else {
+      const { rowCount } = await client.query(
+        `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', 1)
+         ON CONFLICT (deck_id, card_id) DO NOTHING`,
+        [args.deckId, card.id],
+      );
+      if (rowCount === 0) {
+        throw new ValidationError("Already in the deck");
+      }
+    }
+
     await client.query(
       `INSERT INTO mta_deck_change_proposals
          (deck_id, proposed_by_user_id, status, adds, removes, summary, resolved_at)
        VALUES ($1, $2, 'approved', $3::jsonb, '[]'::jsonb, $4, now())`,
       [args.deckId, args.userId, JSON.stringify([{ cardId: card.id, qty: 1 }]), "Goop Mode quick add"],
-    );
-    await client.query(
-      `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', 1)
-       ON CONFLICT (deck_id, card_id) DO UPDATE
-         SET qty = mta_deck_cards.qty + 1
-         WHERE mta_deck_cards.role = 'mainboard'`,
-      [args.deckId, card.id],
     );
     await client.query(`UPDATE mta_decks SET updated_at = now() WHERE id = $1`, [
       args.deckId,
@@ -781,11 +843,11 @@ export interface ImportDecklistResult {
   clampedToSingleton: string[];
 }
 
-// Bulk-creates a deck from a pasted plain-text decklist. Cards are inserted
-// directly (not routed through proposeChanges) since this is a one-shot
-// import the user explicitly asked for, not an agent suggestion awaiting
-// approval. Off-color cards are silently dropped and reported back, rather
-// than failing the whole import over a handful of stray entries.
+// Bulk-creates a deck from a pasted plain-text decklist in one atomic
+// transaction. Card names are batch-resolved upfront (instead of N+1
+// queries), merged by resolved oracle_id, and inserted alongside the deck
+// row and active-deck pointer so a mid-import failure never leaves a
+// half-imported deck active.
 export async function importDecklist(
   userId: string,
   name: string,
@@ -794,11 +856,20 @@ export async function importDecklist(
   const parsed = parseDecklistText(rawText);
   const unresolvedNames: string[] = [];
 
-  let commanderIds: string[] = [];
+  const allNames = [
+    ...parsed.commanderNames.slice(0, 2),
+    ...parsed.cards.map((e) => e.name),
+  ];
+  const cardsByName = await getCardsByNames(allNames);
+  const lookup = (cardName: string) => cardsByName.get(cardName.trim().toLowerCase()) ?? null;
+
+  let commanders: MTGCard[] = [];
+  const seenCommanderIds = new Set<string>();
   for (const n of parsed.commanderNames.slice(0, 2)) {
-    const card = await getCardByName(n);
-    if (card && isCommanderEligible(card)) {
-      commanderIds.push(card.id);
+    const card = lookup(n);
+    if (card && isCommanderEligible(card) && !seenCommanderIds.has(card.id)) {
+      seenCommanderIds.add(card.id);
+      commanders.push(card);
     } else {
       unresolvedNames.push(n);
     }
@@ -806,53 +877,102 @@ export async function importDecklist(
 
   // No explicit "Commander:" section (or it didn't resolve) -- best-effort
   // guess: the first commander-eligible card found in the mainboard list.
-  if (commanderIds.length === 0) {
+  if (commanders.length === 0) {
     for (const entry of parsed.cards) {
-      const card = await getCardByName(entry.name);
+      const card = lookup(entry.name);
       if (card && isCommanderEligible(card)) {
-        commanderIds = [card.id];
+        commanders = [card];
+        seenCommanderIds.add(card.id);
         break;
       }
     }
   }
 
-  if (commanderIds.length === 0) {
+  if (commanders.length === 0) {
     throw new ValidationError(
       "Couldn't identify a commander in this list -- add a \"Commander:\" line above it, or make sure the commander's name is spelled exactly.",
     );
   }
 
-  const deck = await createDeck(userId, name, commanderIds);
-  const commanderIdSet = new Set(commanderIds);
-
+  const colorIdentity = getColorIdentity(commanders);
   const droppedOffColor: string[] = [];
   const clampedToSingleton: string[] = [];
-  let resolvedCount = commanderIds.length;
+  const mainboardQtyById = new Map<string, number>();
 
   for (const entry of parsed.cards) {
-    const card = await getCardByName(entry.name);
+    const card = lookup(entry.name);
     if (!card) {
       unresolvedNames.push(entry.name);
       continue;
     }
-    if (commanderIdSet.has(card.id)) continue; // already seated as commander
-    if (!isWithinColorIdentity(card, deck.colorIdentity)) {
+    if (seenCommanderIds.has(card.id)) continue; // already seated as commander
+    if (!isWithinColorIdentity(card, colorIdentity)) {
       droppedOffColor.push(card.name);
       continue;
     }
-    let qty = Math.max(1, entry.qty);
-    if (qty > 1 && !canHaveAnyNumber(card)) {
-      clampedToSingleton.push(card.name);
-      qty = 1;
+    const incomingQty = Math.max(1, entry.qty);
+    const anyNumber = canHaveAnyNumber(card);
+    const existingQty = mainboardQtyById.get(card.id) ?? 0;
+    if (!anyNumber) {
+      if (incomingQty > 1 || existingQty >= 1) {
+        if (!clampedToSingleton.includes(card.name)) clampedToSingleton.push(card.name);
+      }
+      mainboardQtyById.set(card.id, 1);
+    } else {
+      mainboardQtyById.set(card.id, clampQty(existingQty + incomingQty));
     }
-    await pool.query(
-      `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty) VALUES ($1, $2, 'mainboard', $3)
-       ON CONFLICT (deck_id, card_id) DO NOTHING`,
-      [deck.id, card.id, qty],
-    );
+  }
+
+  const insertCardIds: string[] = [];
+  const insertRoles: ("commander" | "mainboard")[] = [];
+  const insertQtys: number[] = [];
+
+  for (const commander of commanders) {
+    insertCardIds.push(commander.id);
+    insertRoles.push("commander");
+    insertQtys.push(1);
+  }
+  let resolvedCount = commanders.length;
+  for (const [cardId, qty] of mainboardQtyById) {
+    insertCardIds.push(cardId);
+    insertRoles.push("mainboard");
+    insertQtys.push(qty);
     resolvedCount += qty;
   }
 
-  const finalDeck = await getDeckDetail(deck.id);
+  const client = await pool.connect();
+  let deckId: string;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `INSERT INTO mta_decks (owner_user_id, name) VALUES ($1, $2) RETURNING id`,
+      [userId, name],
+    );
+    deckId = rows[0].id as string;
+
+    if (insertCardIds.length > 0) {
+      await client.query(
+        `INSERT INTO mta_deck_cards (deck_id, card_id, role, qty)
+         SELECT $1, card_id, role, qty
+         FROM UNNEST($2::text[], $3::text[], $4::int[]) AS t(card_id, role, qty)
+         ON CONFLICT (deck_id, card_id) DO NOTHING`,
+        [deckId, insertCardIds, insertRoles, insertQtys],
+      );
+    }
+
+    await client.query(
+      `INSERT INTO mta_active_deck (user_id, deck_id) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET deck_id = EXCLUDED.deck_id, updated_at = now()`,
+      [userId, deckId],
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  const finalDeck = await getDeckDetail(deckId);
   return { deck: finalDeck, resolvedCount, unresolvedNames, droppedOffColor, clampedToSingleton };
 }

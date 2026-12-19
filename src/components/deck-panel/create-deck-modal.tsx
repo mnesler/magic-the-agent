@@ -155,11 +155,12 @@ export function CreateDeckModal({
                 onClick={() => toggle(c)}
                 style={{
                   background: "var(--accent)",
-                  color: "white",
+                  color: "var(--accent-ink)",
                   border: "none",
                   borderRadius: "999px",
                   padding: "0.2rem 0.6rem",
                   fontSize: "0.75rem",
+                  fontWeight: 600,
                 }}
               >
                 {c.name} ✕
@@ -235,7 +236,7 @@ export function CreateDeckModal({
             style={{
               flex: 1,
               background: "var(--accent)",
-              color: "white",
+              color: "var(--accent-ink)",
               border: "none",
               borderRadius: "6px",
               padding: "0.5rem",

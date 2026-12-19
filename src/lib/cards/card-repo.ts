@@ -21,8 +21,11 @@ function rowToCard(row: any): MTGCard {
   };
 }
 
-export async function getCardById(oracleId: string): Promise<MTGCard | null> {
-  const { rows } = await pool.query(`SELECT * FROM mta_cards WHERE oracle_id = $1`, [
+export async function getCardById(
+  oracleId: string,
+  client: PoolClient | typeof pool = pool,
+): Promise<MTGCard | null> {
+  const { rows } = await client.query(`SELECT * FROM mta_cards WHERE oracle_id = $1`, [
     oracleId,
   ]);
   return rows.length > 0 ? rowToCard(rows[0]) : null;
@@ -30,10 +33,13 @@ export async function getCardById(oracleId: string): Promise<MTGCard | null> {
 
 // Batch lookup -- avoids N+1 queries when hydrating a list of card ids
 // (deck cards, proposal adds/removes, vector search results).
-export async function getCardsByIds(oracleIds: string[]): Promise<Map<string, MTGCard>> {
+export async function getCardsByIds(
+  oracleIds: string[],
+  client: PoolClient | typeof pool = pool,
+): Promise<Map<string, MTGCard>> {
   const uniqueIds = Array.from(new Set(oracleIds));
   if (uniqueIds.length === 0) return new Map();
-  const { rows } = await pool.query(
+  const { rows } = await client.query(
     `SELECT * FROM mta_cards WHERE oracle_id = ANY($1::uuid[])`,
     [uniqueIds],
   );

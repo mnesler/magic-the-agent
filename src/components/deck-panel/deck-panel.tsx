@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { DeckDetail, DeckSummary } from "@/lib/decks/types";
 import { CommanderCard } from "./commander-card";
 import { CardList } from "./card-list";
@@ -10,68 +10,26 @@ import { RenameDeleteControls } from "./rename-delete-controls";
 import { ExportDeckButton } from "./export-deck-button";
 
 export function DeckPanel({
-  refreshKey,
+  decks,
+  activeDeck,
+  loadError,
+  onRetry,
   onDeckStateChange,
   className,
 }: {
-  refreshKey: number;
-  // Panel-driven deck changes (switch/rename/delete/create) must also reach
-  // the chat pane, whose proposal/quick-add buttons POST against the active
-  // deck id -- otherwise they hit the previously-active deck.
-  onDeckStateChange?: () => void;
+  decks: DeckSummary[];
+  activeDeck: DeckDetail | null | undefined;
+  loadError: boolean;
+  onRetry: () => void;
+  onDeckStateChange: () => void;
   // "deck-panel[ open]" from the layout -- drives the mobile drawer CSS.
   className?: string;
 }) {
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
-  const [activeDeck, setActiveDeck] = useState<DeckDetail | null | undefined>(undefined);
-  const [loadError, setLoadError] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [localVersion, setLocalVersion] = useState(0);
-  // When the parent listens, its refreshKey bump triggers our reload; the
-  // local version counter is the standalone fallback.
-  const bump = onDeckStateChange ?? (() => setLocalVersion((v) => v + 1));
-
-  const load = useCallback(async () => {
-    setLoadError(false);
-    try {
-      const [decksRes, activeRes] = await Promise.all([
-        fetch("/api/decks"),
-        fetch("/api/decks/active"),
-      ]);
-      // A failed load must not strand the panel on "Loading…" forever --
-      // surface it and offer a retry.
-      if (!decksRes.ok || !activeRes.ok) {
-        setLoadError(true);
-        return;
-      }
-      let { decks: deckList } = await decksRes.json();
-      const { deck } = await activeRes.json();
-      // First-ever load for a user races these two requests: /api/decks/active
-      // auto-seeds a deck row if none exists yet, but the parallel /api/decks
-      // list query can complete before that seed transaction commits and see
-      // nothing. If we got a deck back but an empty list, that seed just
-      // landed -- refetch once now that it's there.
-      if (deckList.length === 0 && deck) {
-        const retryRes = await fetch("/api/decks");
-        if (retryRes.ok) {
-          deckList = (await retryRes.json()).decks;
-        }
-      }
-      setDecks(deckList);
-      setActiveDeck(deck);
-    } catch {
-      setLoadError(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, refreshKey, localVersion]);
 
   const handleSelect = async (deckId: string) => {
     await fetch(`/api/decks/${deckId}/activate`, { method: "POST" });
-    bump();
+    onDeckStateChange();
   };
 
   return (
@@ -112,7 +70,7 @@ export function DeckPanel({
           </div>
           <button
             type="button"
-            onClick={load}
+            onClick={onRetry}
             style={{
               background: "transparent",
               border: "1px solid var(--border)",
@@ -142,7 +100,7 @@ export function DeckPanel({
             style={{
               width: "100%",
               background: "var(--accent)",
-              color: "white",
+              color: "var(--accent-ink)",
               border: "none",
               borderRadius: "6px",
               padding: "0.5rem",
@@ -160,7 +118,12 @@ export function DeckPanel({
             {activeDeck.name}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <RenameDeleteControls deck={activeDeck} onRenamed={bump} onDeleted={bump} />
+            <RenameDeleteControls
+              key={activeDeck.id}
+              deck={activeDeck}
+              onRenamed={onDeckStateChange}
+              onDeleted={onDeckStateChange}
+            />
             <ExportDeckButton deck={activeDeck} />
           </div>
 
@@ -176,7 +139,7 @@ export function DeckPanel({
           >
             Cards ({activeDeck.cards.reduce((sum, e) => sum + e.qty, 0)})
           </div>
-          <CardList cards={activeDeck.cards} />
+          <CardList key={activeDeck.id} cards={activeDeck.cards} />
         </>
       )}
 
@@ -184,7 +147,7 @@ export function DeckPanel({
         <CreateDeckModal
           onCreated={() => {
             setShowCreate(false);
-            bump();
+            onDeckStateChange();
           }}
           onClose={() => setShowCreate(false)}
         />

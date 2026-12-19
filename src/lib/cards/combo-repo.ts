@@ -44,28 +44,49 @@ export async function findCombosForDeck(
   const nearCompleteLimit = opts.nearCompleteLimit ?? 5;
   if (ownedCardIds.length === 0) return { assembled: [], nearComplete: [] };
 
-  const { rows: candidates } = await pool.query(
-    `WITH combo_totals AS (
-       SELECT combo_id, count(*) AS total_pieces
-       FROM combo_cards
-       GROUP BY combo_id
-     ),
-     combo_owned AS (
-       SELECT combo_id, count(*) AS owned_pieces
-       FROM combo_cards
-       WHERE oracle_id = ANY($1::text[])
-       GROUP BY combo_id
-     )
-     SELECT c.id, c.card_names, c.produces, c.description, c.mana_needed, c.color_identity, c.popularity,
-            ct.total_pieces, COALESCE(co.owned_pieces, 0) AS owned_pieces
-     FROM combos c
-     JOIN combo_totals ct ON ct.combo_id = c.id
-     JOIN combo_owned co ON co.combo_id = c.id
-     WHERE co.owned_pieces >= ct.total_pieces - 1
-     ORDER BY c.popularity DESC
-     LIMIT 300`,
-    [ownedCardIds],
-  );
+  let candidates: {
+    id: string;
+    card_names: string | null;
+    produces: string | null;
+    description: string | null;
+    mana_needed: string | null;
+    color_identity: string | null;
+    popularity: number | null;
+  }[];
+  try {
+    // Compute combo_owned FIRST and restrict combo_totals to only those
+    // candidate combo_ids instead of grouping the entire combo_cards table.
+    const res = await pool.query(
+      `WITH combo_owned AS (
+         SELECT combo_id, count(*) AS owned_pieces
+         FROM combo_cards
+         WHERE oracle_id = ANY($1::text[])
+         GROUP BY combo_id
+       ),
+       combo_totals AS (
+         SELECT combo_id, count(*) AS total_pieces
+         FROM combo_cards
+         WHERE combo_id IN (SELECT combo_id FROM combo_owned)
+         GROUP BY combo_id
+       )
+       SELECT c.id, c.card_names, c.produces, c.description, c.mana_needed, c.color_identity, c.popularity,
+              ct.total_pieces, co.owned_pieces
+       FROM combos c
+       JOIN combo_owned co ON co.combo_id = c.id
+       JOIN combo_totals ct ON ct.combo_id = c.id
+       WHERE co.owned_pieces >= ct.total_pieces - 1
+       ORDER BY c.popularity DESC
+       LIMIT 300`,
+      [ownedCardIds],
+    );
+    candidates = res.rows;
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42P01") {
+      console.warn("[combos] legacy combos/combo_cards tables not present; skipping combo lookup");
+      return { assembled: [], nearComplete: [] };
+    }
+    throw err;
+  }
   if (candidates.length === 0) return { assembled: [], nearComplete: [] };
 
   const comboIds = candidates.map((r) => r.id);
@@ -132,18 +153,25 @@ export interface CardComboSummary {
 // (e.g. "combo-piece", "infinite-mana") that neither Scryfall's oracle
 // tags nor raw oracle text capture on their own.
 export async function getCombosForCard(oracleId: string, limit = 5): Promise<CardComboSummary[]> {
-  const { rows } = await pool.query(
-    `SELECT c.description, c.produces, c.card_names
-     FROM combo_cards cc
-     JOIN combos c ON c.id = cc.combo_id
-     WHERE cc.oracle_id = $1
-     ORDER BY c.popularity DESC
-     LIMIT $2`,
-    [oracleId, limit],
-  );
-  return rows.map((row) => ({
-    description: row.description ?? "",
-    produces: parseJsonArray(row.produces),
-    cardNames: parseJsonArray(row.card_names),
-  }));
+  try {
+    const { rows } = await pool.query(
+      `SELECT c.description, c.produces, c.card_names
+       FROM combo_cards cc
+       JOIN combos c ON c.id = cc.combo_id
+       WHERE cc.oracle_id = $1
+       ORDER BY c.popularity DESC
+       LIMIT $2`,
+      [oracleId, limit],
+    );
+    return rows.map((row) => ({
+      description: row.description ?? "",
+      produces: parseJsonArray(row.produces),
+      cardNames: parseJsonArray(row.card_names),
+    }));
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42P01") {
+      return [];
+    }
+    throw err;
+  }
 }
