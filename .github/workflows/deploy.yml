@@ -1,0 +1,228 @@
+name: Deploy to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Target Cloud Run environment to deploy"
+        type: choice
+        required: true
+        default: preprod
+        options:
+          - preprod
+          - production
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'preprod' }}
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: maxtory
+  GCP_PROJECT_NUMBER: "442808877651"
+  GCP_REGION: us-central1
+  GAR_REPOSITORY: maxtory
+  IMAGE_NAME: magic-the-agent
+  WIF_PROVIDER: projects/442808877651/locations/global/workloadIdentityPools/github-actions/providers/github
+  DEPLOY_SA: ci-deploy@maxtory.iam.gserviceaccount.com
+
+jobs:
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run CI gate
+        run: npm run ci
+
+  deploy-preprod:
+    name: Deploy Preprod (magic-the-agent-preprod)
+    needs: ci-gate
+    if: github.event_name == 'push' || inputs.target == 'preprod'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: preprod
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Clerk publishable key variable
+        env:
+          CLERK_PK: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "${CLERK_PK}" ]; then
+            echo "::error::Missing GitHub variable NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY (set it in Repo or 'preprod' Environment variables)."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker auth for regional Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image to Artifact Registry
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}:preprod-${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          cache-from: type=gha,scope=mta-preprod
+          cache-to: type=gha,scope=mta-preprod,mode=max
+
+      - name: Deploy to Cloud Run (preprod)
+        id: deploy
+        env:
+          IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+          CLOUDSQL_INSTANCE: ${{ vars.CLOUDSQL_INSTANCE || 'maxtory:us-central1:mta-db' }}
+          DATABASE_URL_SECRET: ${{ vars.DATABASE_URL_SECRET || 'mta-database-url' }}
+          CLERK_SECRET_NAME: ${{ vars.CLERK_SECRET_NAME || 'CLERK_SECRET_KEY' }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL || 'anthropic/claude-haiku-5.5' }}
+        run: |
+          gcloud run deploy magic-the-agent-preprod \
+            --quiet \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --image="${IMAGE}" \
+            --allow-unauthenticated \
+            --memory=1Gi \
+            --cpu=1 \
+            --min-instances=0 \
+            --max-instances=2 \
+            --timeout=180 \
+            --startup-probe="httpGet.path=/api/health,timeoutSeconds=5,periodSeconds=5,failureThreshold=12" \
+            --set-env-vars="NODE_ENV=production,HOSTNAME=0.0.0.0,AGENT_MODEL=${AGENT_MODEL},PG_POOL_MAX=6,PG_VECTOR_POOL_MAX=3,PG_STATEMENT_TIMEOUT_MS=30000" \
+            --set-secrets="CLERK_SECRET_KEY=${CLERK_SECRET_NAME}:latest,OPENROUTER_API_KEY=OPENROUTER_API_KEY:latest,DATABASE_URL=${DATABASE_URL_SECRET}:latest" \
+            --add-cloudsql-instances="${CLOUDSQL_INSTANCE}"
+
+          URL="$(gcloud run services describe magic-the-agent-preprod \
+            --quiet \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format='value(status.url)')"
+          echo "url=${URL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Health check
+        run: curl --fail --silent --show-error "${{ steps.deploy.outputs.url }}/api/health"
+
+  deploy-production:
+    name: Promote to Production (magic-the-agent)
+    needs: ci-gate
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Production Clerk publishable key variable
+        env:
+          CLERK_PK: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "${CLERK_PK}" ]; then
+            echo "::error::Missing GitHub variable NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in the 'production' Environment variables (pk_live_...)."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (WIF)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker auth for regional Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push production image to Artifact Registry
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}:prod-${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          cache-from: type=gha,scope=mta-prod
+          cache-to: type=gha,scope=mta-prod,mode=max
+
+      - name: Deploy to Cloud Run (production)
+        id: deploy
+        env:
+          IMAGE: ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.GAR_REPOSITORY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+          CLOUDSQL_INSTANCE: ${{ vars.CLOUDSQL_INSTANCE || 'maxtory:us-central1:mta-db' }}
+          DATABASE_URL_SECRET: ${{ vars.DATABASE_URL_SECRET || 'mta-database-url' }}
+          CLERK_SECRET_NAME: ${{ vars.CLERK_SECRET_NAME || 'CLERK_SECRET_KEY' }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL || 'anthropic/claude-haiku-5.5' }}
+        run: |
+          gcloud run deploy magic-the-agent \
+            --quiet \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --image="${IMAGE}" \
+            --allow-unauthenticated \
+            --memory=1Gi \
+            --cpu=1 \
+            --min-instances=0 \
+            --max-instances=5 \
+            --timeout=180 \
+            --startup-probe="httpGet.path=/api/health,timeoutSeconds=5,periodSeconds=5,failureThreshold=12" \
+            --set-env-vars="NODE_ENV=production,HOSTNAME=0.0.0.0,AGENT_MODEL=${AGENT_MODEL},PG_POOL_MAX=6,PG_VECTOR_POOL_MAX=3,PG_STATEMENT_TIMEOUT_MS=30000" \
+            --set-secrets="CLERK_SECRET_KEY=${CLERK_SECRET_NAME}:latest,OPENROUTER_API_KEY=OPENROUTER_API_KEY:latest,DATABASE_URL=${DATABASE_URL_SECRET}:latest" \
+            --add-cloudsql-instances="${CLOUDSQL_INSTANCE}"
+
+          URL="$(gcloud run services describe magic-the-agent \
+            --quiet \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format='value(status.url)')"
+          echo "url=${URL}" >> "${GITHUB_OUTPUT}"
+
+      - name: Health check
+        run: curl --fail --silent --show-error "${{ steps.deploy.outputs.url }}/api/health"
