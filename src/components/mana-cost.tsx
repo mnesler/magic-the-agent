@@ -16,16 +16,15 @@ export function ManaCost({ cost, size = "1em" }: { cost: string; size?: number |
 
   const parts: ReactNode[] = [];
   let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  SYMBOL_PATTERN.lastIndex = 0;
-  while ((match = SYMBOL_PATTERN.exec(cost)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(cost.slice(lastIndex, match.index));
+  for (const match of cost.matchAll(SYMBOL_PATTERN)) {
+    const idx = match.index ?? 0;
+    if (idx > lastIndex) {
+      parts.push(cost.slice(lastIndex, idx));
     }
     const inner = match[1];
     parts.push(
       <img
-        key={`${match.index}-${inner}`}
+        key={`${idx}-${inner}`}
         src={symbolSrc(inner)}
         alt={`{${inner}}`}
         loading="lazy"
@@ -37,7 +36,7 @@ export function ManaCost({ cost, size = "1em" }: { cost: string; size?: number |
         }}
       />,
     );
-    lastIndex = SYMBOL_PATTERN.lastIndex;
+    lastIndex = idx + match[0].length;
   }
   if (lastIndex < cost.length) {
     parts.push(cost.slice(lastIndex));

@@ -33,39 +33,42 @@ async function cardId(name: string): Promise<string> {
 async function runCase(c: (typeof CASES)[number], attempt: number): Promise<Outcome & { ms: number }> {
   const userId = `eval-${c.id}-${attempt}-${crypto.randomUUID().slice(0, 8)}`;
   const t0 = Date.now();
-  const deck = await createDeck(userId, "Eval Deck", [await cardId(COMMANDER)]);
-  for (const name of SEED) {
-    await pool.query(`INSERT INTO mta_deck_cards (deck_id, card_id) VALUES ($1, $2)`, [deck.id, await cardId(name)]);
-  }
-  await setActiveDeck(userId, deck.id);
+  try {
+    const deck = await createDeck(userId, "Eval Deck", [await cardId(COMMANDER)]);
+    for (const name of SEED) {
+      await pool.query(`INSERT INTO mta_deck_cards (deck_id, card_id) VALUES ($1, $2)`, [deck.id, await cardId(name)]);
+    }
+    await setActiveDeck(userId, deck.id);
 
-  const rc = new RequestContext<ChatRequestContext>();
-  rc.set("userId", userId);
-  rc.set("goopMode", false);
-  rc.set("activeDeckId", deck.id);
-  rc.set("threadId", crypto.randomUUID());
+    const rc = new RequestContext<ChatRequestContext>();
+    rc.set("userId", userId);
+    rc.set("goopMode", false);
+    rc.set("activeDeckId", deck.id);
+    rc.set("threadId", crypto.randomUUID());
 
-  // A case is one prompt, or a conversation: earlier turns run first and their messages are replayed as history.
-  const prompts = Array.isArray(c.prompt) ? c.prompt : [c.prompt];
-  const turns: { text: string; tools: string[] }[] = [];
-  const history: any[] = [];
-  for (const prompt of prompts) {
-    history.push({ role: "user", content: prompt });
-    const res = await mastra.getAgent("deckAgent").generate(history, { requestContext: rc, maxSteps: 6 });
-    history.push(...res.response.messages);
-    turns.push({ text: res.text, tools: res.steps.flatMap((s) => s.toolCalls.map((t: any) => t.payload?.toolName ?? t.toolName)) });
+    // A case is one prompt, or a conversation: earlier turns run first and their messages are replayed as history.
+    const prompts = Array.isArray(c.prompt) ? c.prompt : [c.prompt];
+    const turns: { text: string; tools: string[] }[] = [];
+    const history: any[] = [];
+    for (const prompt of prompts) {
+      history.push({ role: "user", content: prompt });
+      const res = await mastra.getAgent("deckAgent").generate(history, { requestContext: rc, maxSteps: 6 });
+      history.push(...res.response.messages);
+      turns.push({ text: res.text, tools: res.steps.flatMap((s) => s.toolCalls.map((t: any) => t.payload?.toolName ?? t.toolName)) });
+    }
+    const tools = turns.flatMap((t) => t.tools);
+    const text = turns[turns.length - 1].text;
+    const { rows: deckRows } = await pool.query(`SELECT name FROM mta_decks WHERE id = $1`, [deck.id]);
+    const { rows: cardRows } = await pool.query(
+      `SELECT c.name, d.role, d.qty FROM mta_deck_cards d JOIN mta_cards c ON c.oracle_id::text = d.card_id WHERE d.deck_id = $1`,
+      [deck.id],
+    );
+    const outcome: Outcome = { text, tools, turns, deckName: deckRows[0]?.name, cards: cardRows };
+    const failures = c.check(outcome);
+    return { ...outcome, failures, ms: Date.now() - t0 } as any;
+  } finally {
+    await pool.query(`DELETE FROM mta_decks WHERE owner_user_id = $1`, [userId]).catch(() => {});
   }
-  const tools = turns.flatMap((t) => t.tools);
-  const text = turns[turns.length - 1].text;
-  const { rows: deckRows } = await pool.query(`SELECT name FROM mta_decks WHERE id = $1`, [deck.id]);
-  const { rows: cardRows } = await pool.query(
-    `SELECT c.name, d.role, d.qty FROM mta_deck_cards d JOIN mta_cards c ON c.oracle_id::text = d.card_id WHERE d.deck_id = $1`,
-    [deck.id],
-  );
-  const outcome: Outcome = { text, tools, turns, deckName: deckRows[0]?.name, cards: cardRows };
-  const failures = c.check(outcome);
-  await pool.query(`DELETE FROM mta_decks WHERE owner_user_id = $1`, [userId]);
-  return { ...outcome, failures, ms: Date.now() - t0 } as any;
 }
 
 const esc = (s: string) => s.replace(/[<>&"']/g, (ch) => `&#${ch.charCodeAt(0)};`).replace(/[^\x09\x0A\x0D\x20-￿]/g, "");

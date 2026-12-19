@@ -6,8 +6,7 @@ out/
 *.log
 .DS_Store
 next-env.d.ts
-.tsbuildinfo
+*.tsbuildinfo
 .mastra/
-data/tsconfig.tsbuildinfo
 data/
 evals/results/

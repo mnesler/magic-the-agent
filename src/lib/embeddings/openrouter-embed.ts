@@ -38,20 +38,27 @@ async function embedBatch(input: string[]): Promise<number[][]> {
           input,
           encoding_format: "float",
         }),
+        signal: AbortSignal.timeout(15_000),
       });
 
       if (!res.ok) {
         const text = await res.text().catch(() => "");
-        const err: any = new Error(
+        const err = new Error(
           `OpenRouter embeddings request failed: ${res.status} ${text}`,
-        );
+        ) as Error & { statusCode?: number };
         err.statusCode = res.status;
         throw err;
       }
 
-      const json = await res.json();
-      const data = json.data as { embedding: number[]; index: number }[];
-      return data
+      const json = (await res.json()) as {
+        data?: { embedding: number[]; index: number }[];
+      };
+      if (!Array.isArray(json?.data) || json.data.length !== input.length) {
+        throw new Error(
+          `OpenRouter embeddings returned ${Array.isArray(json?.data) ? json.data.length : "invalid"} item(s) for ${input.length} input(s)`,
+        );
+      }
+      return json.data
         .slice()
         .sort((a, b) => a.index - b.index)
         .map((d) => d.embedding);

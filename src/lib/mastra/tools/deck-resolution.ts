@@ -14,6 +14,13 @@ export async function resolveDeckByName(
 > {
   const decks = await listDecks(userId);
   const needle = deckName.trim().toLowerCase();
+  if (!needle) {
+    return {
+      ok: false,
+      error: "Deck name cannot be empty -- ask the user which deck they mean.",
+      candidates: decks.map((d) => d.name),
+    };
+  }
 
   const exact = decks.filter((d) => d.name.toLowerCase() === needle);
   if (exact.length === 1) return { ok: true, deck: exact[0] };

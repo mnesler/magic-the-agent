@@ -5,6 +5,7 @@ import {
   getCardById,
   getCardByName,
   getCardsByIds,
+  getCardsByNames,
   isCommanderEligible,
 } from "@/lib/cards/card-repo";
 import type { MTGCard } from "@/lib/cards/types";
@@ -392,26 +393,46 @@ export async function getActiveDeck(userId: string): Promise<DeckDetail | null> 
       [userId, SAMPLE_DECK_SEED.name],
     );
     const deckRow = deckRows[0];
+
+    // Resolve all seed cards in a single query on THIS transaction client --
+    // querying the outer `pool` while holding `client` checked out risks a
+    // connection-pool starvation deadlock under concurrent first-loads.
+    const seedNames = [...SAMPLE_DECK_SEED.commanderNames, ...SAMPLE_DECK_SEED.cardNames];
+    const seedCards = await getCardsByNames(seedNames, client);
+
+    const insertCardIds: string[] = [];
+    const insertRoles: ("commander" | "mainboard")[] = [];
+    const seenCardIds = new Set<string>();
+
     for (const name of SAMPLE_DECK_SEED.commanderNames) {
-      const card = await getCardByName(name);
+      const card = seedCards.get(name.toLowerCase());
       if (!card) {
         console.warn(`[seed] commander not found in mta_cards: ${name}`);
         continue;
       }
-      await client.query(
-        `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'commander')`,
-        [deckRow.id, card.id],
-      );
+      if (seenCardIds.has(card.id)) continue;
+      seenCardIds.add(card.id);
+      insertCardIds.push(card.id);
+      insertRoles.push("commander");
     }
     for (const name of SAMPLE_DECK_SEED.cardNames) {
-      const card = await getCardByName(name);
+      const card = seedCards.get(name.toLowerCase());
       if (!card) {
         console.warn(`[seed] card not found in mta_cards: ${name}`);
         continue;
       }
+      if (seenCardIds.has(card.id)) continue;
+      seenCardIds.add(card.id);
+      insertCardIds.push(card.id);
+      insertRoles.push("mainboard");
+    }
+    if (insertCardIds.length > 0) {
       await client.query(
-        `INSERT INTO mta_deck_cards (deck_id, card_id, role) VALUES ($1, $2, 'mainboard')`,
-        [deckRow.id, card.id],
+        `INSERT INTO mta_deck_cards (deck_id, card_id, role)
+         SELECT $1, card_id, role
+         FROM UNNEST($2::text[], $3::text[]) AS t(card_id, role)
+         ON CONFLICT (deck_id, card_id) DO NOTHING`,
+        [deckRow.id, insertCardIds, insertRoles],
       );
     }
     await client.query(

@@ -14,11 +14,13 @@ flow; deck management (create/rename/switch/delete/list) executes immediately fr
 ```bash
 npm run dev          # Next.js dev server (Turbopack) → http://localhost:3000
 npm run build        # Production build
-npm run lint         # ESLint via Next.js
+npm run typecheck    # TypeScript check (tsc --noEmit)
+npm run lint         # ESLint 9 flat config
+npm test             # Fast offline unit tests (node:test via tsx)
 npm run mastra:dev   # Mastra Studio (agent debugger) → http://localhost:4111
 npm run db:migrate   # Apply db/migrations/*.sql (idempotent, ordered)
 npm run db:ingest    # Scryfall bulk ingest into mta_cards
-bash scripts/setup.sh  # Interactive .env.local setup (Clerk + OpenRouter keys)
+bash scripts/setup.sh  # Interactive .env.local setup (Clerk + OpenRouter + DATABASE_URL)
 ```
 
 ## Architecture
@@ -29,7 +31,7 @@ bash scripts/setup.sh  # Interactive .env.local setup (Clerk + OpenRouter keys)
 
 1. User sends message from `src/app/chat/chat.tsx` (client, `useChat` from `@ai-sdk/react`)
 2. POST → `src/app/api/chat/route.ts` — authenticates via Clerk, resolves/creates thread in Mastra Memory, pins `userId`/`goopMode`/`activeDeckId`/`threadId` on a `RequestContext`, calls `handleChatStream` with the `deckAgent`
-3. `src/lib/mastra/agents/deck-agent.ts` — the agent. Uses OpenRouter (`AGENT_MODEL` env var). Dynamic system prompt injects the user's deck (with card quantities). 14 tools + a `TopicGateProcessor` input processor
+3. `src/lib/mastra/agents/deck-agent.ts` — the agent. Uses OpenRouter (`AGENT_MODEL` env var). Dynamic system prompt injects the user's deck (with card quantities). 16 tools + a `TopicGateProcessor` input processor
 4. Response streams back as `UIMessageStreamResponse` (AI SDK protocol). `chat.tsx` watches tool-result parts: deck-mutating tools (import/create/switch/delete/rename) trigger a sidebar + active-deck-id refresh via `chat-layout.tsx`'s `refreshDeckState`
 
 ### Key modules

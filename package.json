@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test 'src/**/*.test.ts'",
     "mastra:dev": "mastra dev",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:ingest": "tsx scripts/ingest-cards.ts",
@@ -22,7 +24,6 @@
     "@mastra/pg": "1.14.0",
     "@openrouter/ai-sdk-provider": "^1.0.0",
     "ai": "^5.0.204",
-    "clerk": "^1.5.0",
     "next": "^16.2.9",
     "pg": "^8.23.0",
     "react": "^19.2.7",
@@ -36,6 +37,8 @@
     "@types/pg": "^8.21.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "tsx": "^4.23.12",
     "typescript": "^5.6.3"
   }

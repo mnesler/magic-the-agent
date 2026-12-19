@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { pool } from "@/lib/db/pool";
 import { vectorStore, CARDS_INDEX_NAME } from "@/lib/mastra/vector";
 import { embedTexts } from "@/lib/embeddings/openrouter-embed";
@@ -57,6 +58,52 @@ export async function getCardByName(name: string): Promise<MTGCard | null> {
     [name],
   );
   return dfcRows.length === 1 ? rowToCard(dfcRows[0]) : null;
+}
+
+// Batch name -> card resolution (exact lowercase match, plus unambiguous DFC
+// front-face fallback). Accepts an optional PoolClient so callers already
+// inside a transaction stay on that single connection instead of checking
+// out a second connection from `pool` (which risks pool-starvation deadlock).
+export async function getCardsByNames(
+  names: string[],
+  client: PoolClient | typeof pool = pool,
+): Promise<Map<string, MTGCard>> {
+  const lowered = Array.from(new Set(names.map((n) => n.trim().toLowerCase()).filter(Boolean)));
+  if (lowered.length === 0) return new Map();
+
+  const { rows } = await client.query(
+    `SELECT * FROM mta_cards WHERE lower(name) = ANY($1::text[])`,
+    [lowered],
+  );
+  const map = new Map<string, MTGCard>();
+  for (const row of rows) {
+    const card = rowToCard(row);
+    map.set(card.name.toLowerCase(), card);
+  }
+
+  const missing = lowered.filter((n) => !map.has(n));
+  if (missing.length > 0) {
+    const { rows: dfcRows } = await client.query(
+      `SELECT *, split_part(lower(name), ' // ', 1) AS front_face
+       FROM mta_cards
+       WHERE split_part(lower(name), ' // ', 1) = ANY($1::text[])`,
+      [missing],
+    );
+    const byFront = new Map<string, MTGCard[]>();
+    for (const row of dfcRows) {
+      const front = row.front_face as string;
+      const list = byFront.get(front) ?? [];
+      list.push(rowToCard(row));
+      byFront.set(front, list);
+    }
+    for (const [front, matches] of byFront) {
+      if (matches.length === 1 && !map.has(front)) {
+        map.set(front, matches[0]);
+      }
+    }
+  }
+
+  return map;
 }
 
 // ILIKE treats %, _ and \ as metacharacters; user-supplied search text must

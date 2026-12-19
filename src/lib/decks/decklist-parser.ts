@@ -30,16 +30,17 @@ export function parseDecklistText(text: string): ParsedDecklist {
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
-    if (line.startsWith("//")) continue;
 
     // A lone header line like "Commander:" or "// Sideboard" switches
-    // section for subsequent lines.
+    // section for subsequent lines -- check this BEFORE skipping generic
+    // "//" comments, otherwise "// Sideboard" is unreachable dead code.
     const headerMatch = line.match(/^\/*\s*([a-zA-Z ]+?)\s*:?\s*\/*$/);
     const headerKey = headerMatch?.[1]?.toLowerCase().trim();
     if (headerKey && SECTION_HEADERS[headerKey]) {
       section = SECTION_HEADERS[headerKey];
       continue;
     }
+    if (line.startsWith("//")) continue;
     if (section === "skip") continue;
 
     // Capture a leading quantity ("1", "1x", "1 x") and strip any trailing

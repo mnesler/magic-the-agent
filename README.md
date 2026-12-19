@@ -11,14 +11,14 @@ your deck.
 ## The agent
 
 One agent (`src/lib/mastra/agents/deck-agent.ts`) owns the user's decks and is
-strictly scoped to Commander topics. It has 14 tools across four responsibilities:
+strictly scoped to Commander topics. It has 16 tools across four responsibilities:
 
 | Responsibility | What it does |
 |---|---|
 | **Analyze** | Themes, mana curve, color pips, mana-base health, and real assembled / near-complete combos (Commander Spellbook data). |
-| **Edit cards** | Proposes batches of adds/removes by card name with quantities. Rendered as a green/red diff in chat — **nothing changes until the user hits Approve.** Commander singleton rules are enforced server-side. |
+| **Edit cards** | Proposes batches of adds/removes by card name with quantities (`propose-deck-changes`) or server-assembled bulk fills (`fill-deck`). Rendered as a green/red diff in chat — **nothing changes until the user hits Approve.** Commander singleton rules are enforced server-side. |
 | **Manage decks** | List, create, rename, switch, and delete decks. These run immediately from chat (delete is behind a two-step confirmation). |
-| **Discover** | Semantic card suggestions via pgvector RAG search, cheaper-alternative lookups, plain-text decklist import, and single-card lookups. |
+| **Discover** | Semantic card suggestions via pgvector RAG search, EDHREC community commander synergies, cheaper-alternative lookups, plain-text decklist import, and single-card lookups. |
 
 The split is deliberate: **deck management is instant, card edits need consent.**
 Renaming a deck is trivially reversible; replacing 12 cards is not.
@@ -55,9 +55,9 @@ src/
   app/chat/            Chat page: thread switcher, message stream, tool chips
   app/api/             chat (+ history/threads), decks CRUD, proposals approve/reject
   components/          Deck sidebar, inline proposal diff, Goop Mode card grid
-  lib/cards/           Card repo (Postgres + pgvector), combo repo
+  lib/cards/           Card repo (Postgres + pgvector), combo repo, EDHREC synergy repo
   lib/decks/           deck-service — ALL deck mutations, ownership-checked
-  lib/mastra/          Agent, memory, per-request deck pin, and the 14 tools
+  lib/mastra/          Agent, memory, per-request deck pin, and the 16 tools
 db/migrations/         Schema, applied in order
 .claude/skills/        e2e-verify: real-browser Playwright verification
 ```
@@ -67,6 +67,14 @@ and checks ownership, so no tool or route can touch a deck the user doesn't own.
 
 ## Testing
 
+Fast offline checks (no DB or API keys needed):
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+```
+
 End-to-end verification runs a real browser against a real Clerk session:
 
 ```bash
@@ -74,6 +82,3 @@ cd .claude/skills/e2e-verify && npm install
 set -a && source ../../../.env.local && set +a
 cd ../../.. && node .claude/skills/e2e-verify/history-replay-and-input.test.mjs
 ```
-
-Note: `npm run lint` is currently broken repo-wide (`next lint` was removed in
-Next 16 and there's no flat ESLint config yet) — `npm run build` is the working gate.

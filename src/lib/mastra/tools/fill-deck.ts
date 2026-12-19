@@ -8,7 +8,12 @@ import {
   type ChatRequestContext,
 } from "@/lib/mastra/deck-context";
 import { proposeChanges, getPendingProposal } from "@/lib/decks/deck-service";
-import { getCardByName, searchCardsByTag, searchCardsByText } from "@/lib/cards/card-repo";
+import {
+  getCardByName,
+  getCardsByIds,
+  searchCardsByTag,
+  searchCardsByText,
+} from "@/lib/cards/card-repo";
 import { getCommanderSynergies } from "@/lib/cards/synergy-repo";
 import { findCombosForDeck } from "@/lib/cards/combo-repo";
 import type { ManaColor, MTGCard } from "@/lib/cards/types";
@@ -164,7 +169,7 @@ export const fillDeckTool = createTool({
       };
     }
 
-    let target = slots != null ? Math.min(slots, slotsAvailable) : slotsAvailable;
+    const target = slots != null ? Math.min(slots, slotsAvailable) : slotsAvailable;
     const clampNote =
       slots != null && slots > slotsAvailable
         ? `Requested ${slots} cards but only ${slotsAvailable} slots remain before ${DECK_TARGET}; filled ${slotsAvailable}. `
@@ -238,11 +243,23 @@ export const fillDeckTool = createTool({
         assembledLimit: 0,
         nearCompleteLimit: 40,
       }).catch(() => ({ assembled: [], nearComplete: [] }));
+      const comboCardMap =
+        maxPriceUsd != null
+          ? await getCardsByIds(
+              combos.nearComplete
+                .map((c) => c.missingCardId)
+                .filter((id): id is string => Boolean(id)),
+            )
+          : null;
       const comboCap = Math.min(8, Math.ceil(remaining * 0.3));
       for (const combo of combos.nearComplete) {
         if (breakdown.comboPieces >= comboCap || remaining <= 0) break;
         const id = combo.missingCardId;
         if (!id || exclude.has(id)) continue;
+        if (comboCardMap) {
+          const card = comboCardMap.get(id);
+          if (!card || !fitsBudget(card)) continue;
+        }
         const missing = combo.missingCardName ?? "combo piece";
         const owned = combo.cardNames.filter((n) => n !== missing).join(" + ");
         picks.push({

@@ -6,9 +6,13 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is required");
 }
 
+const storagePoolMax = Number(process.env.PG_STORAGE_POOL_MAX ?? 4);
+
 export const storage = new PostgresStore({
   id: "magic-the-agent-storage",
   connectionString,
+  max: Number.isFinite(storagePoolMax) && storagePoolMax > 0 ? storagePoolMax : 4,
+  idleTimeoutMillis: 10 * 60 * 1000,
 });
 
 // @mastra/pg's PostgresStore.init() guards against re-init with a plain
