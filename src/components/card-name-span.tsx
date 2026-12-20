@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 const PREVIEW_WIDTH = 200;
@@ -35,6 +35,25 @@ export function CardNameSpan({
 }) {
   const triggerRef = useRef<HTMLElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  // WCAG 1.4.13 (Content on Hover or Focus): allow dismissing the floating
+  // card preview with Escape without moving pointer/focus, and hide it if
+  // the user scrolls or resizes so the portal never floats detached.
+  useEffect(() => {
+    if (!pos) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPos(null);
+    };
+    const onDismiss = () => setPos(null);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onDismiss);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onDismiss);
+    };
+  }, [pos]);
 
   if (!imageUrl) {
     return <strong>{children}</strong>;

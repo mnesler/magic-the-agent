@@ -8,6 +8,7 @@ import { DeckSwitcher } from "./deck-switcher";
 import { CreateDeckModal } from "./create-deck-modal";
 import { RenameDeleteControls } from "./rename-delete-controls";
 import { ExportDeckButton } from "./export-deck-button";
+import { DeckTelemetry } from "./deck-telemetry";
 
 export function DeckPanel({
   decks,
@@ -113,34 +114,11 @@ export function DeckPanel({
       )}
 
       {activeDeck && (
-        <>
-          <div style={{ fontWeight: 600, fontSize: "1rem", marginBottom: "0.25rem" }}>
-            {activeDeck.name}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-            <RenameDeleteControls
-              key={activeDeck.id}
-              deck={activeDeck}
-              onRenamed={onDeckStateChange}
-              onDeleted={onDeckStateChange}
-            />
-            <ExportDeckButton deck={activeDeck} />
-          </div>
-
-          <CommanderCard commanders={activeDeck.commanders} />
-
-          <div
-            style={{
-              fontSize: "0.7rem",
-              color: "var(--text-muted)",
-              textTransform: "uppercase",
-              marginBottom: "0.5rem",
-            }}
-          >
-            Cards ({activeDeck.cards.reduce((sum, e) => sum + e.qty, 0)})
-          </div>
-          <CardList key={activeDeck.id} cards={activeDeck.cards} />
-        </>
+        <ActiveDeckBody
+          key={activeDeck.id}
+          deck={activeDeck}
+          onDeckStateChange={onDeckStateChange}
+        />
       )}
 
       {showCreate && (
@@ -153,5 +131,71 @@ export function DeckPanel({
         />
       )}
     </aside>
+  );
+}
+
+// Keyed by deck.id in DeckPanel so inline filter text, rename form, and
+// card-list animation baselines reset cleanly on every deck switch.
+function ActiveDeckBody({
+  deck,
+  onDeckStateChange,
+}: {
+  deck: DeckDetail;
+  onDeckStateChange: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const mainboardCount = deck.cards.reduce((sum, e) => sum + e.qty, 0);
+
+  return (
+    <>
+      <div style={{ fontWeight: 600, fontSize: "1rem", marginBottom: "0.25rem" }}>
+        {deck.name}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+        <RenameDeleteControls
+          deck={deck}
+          onRenamed={onDeckStateChange}
+          onDeleted={onDeckStateChange}
+        />
+        <ExportDeckButton deck={deck} />
+      </div>
+
+      <CommanderCard commanders={deck.commanders} />
+
+      <DeckTelemetry deck={deck} />
+
+      <div
+        style={{
+          fontSize: "0.7rem",
+          color: "var(--text-muted)",
+          textTransform: "uppercase",
+          marginBottom: "0.4rem",
+        }}
+      >
+        Cards ({mainboardCount})
+      </div>
+
+      {deck.cards.length > 0 && (
+        <input
+          type="search"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter cards by name or type…"
+          aria-label="Filter deck cards"
+          style={{
+            width: "100%",
+            background: "var(--bg-elev-2)",
+            border: "1px solid var(--border)",
+            color: "var(--text)",
+            borderRadius: "4px",
+            padding: "0.35rem 0.5rem",
+            fontSize: "0.78rem",
+            marginBottom: "0.6rem",
+          }}
+        />
+      )}
+
+      <CardList cards={deck.cards} filter={filter} />
+    </>
   );
 }

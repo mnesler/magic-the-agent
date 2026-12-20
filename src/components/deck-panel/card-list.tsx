@@ -41,7 +41,13 @@ const toRows = (entries: DeckCardEntry[], phase: Phase = "stable"): Row[] =>
 // refetch (the deck panel replaces its whole card array on every change).
 // A qty-only change (e.g. 13x -> 12x Forest) keeps the row stable and just
 // re-renders the badge.
-export function CardList({ cards }: { cards: DeckCardEntry[] }) {
+export function CardList({
+  cards,
+  filter = "",
+}: {
+  cards: DeckCardEntry[];
+  filter?: string;
+}) {
   const [rows, setRows] = useState<Row[]>(() => toRows(cards));
   const prevCardsRef = useRef<DeckCardEntry[]>(cards);
   const isFirstRender = useRef(true);
@@ -105,8 +111,25 @@ export function CardList({ cards }: { cards: DeckCardEntry[] }) {
     };
   }, []);
 
+  const query = filter.trim().toLowerCase();
+  const visibleRows = query
+    ? rows.filter(
+        (r) =>
+          r.card.name.toLowerCase().includes(query) ||
+          r.card.type.toLowerCase().includes(query),
+      )
+    : rows;
+
+  if (query && visibleRows.length === 0) {
+    return (
+      <div style={{ color: "var(--text-muted)", fontSize: "0.8rem", padding: "0.4rem 0" }}>
+        No cards match &ldquo;{filter.trim()}&rdquo;.
+      </div>
+    );
+  }
+
   const byCategory = new Map<CardCategory, Row[]>();
-  for (const row of rows) {
+  for (const row of visibleRows) {
     const cat = getPrimaryCategory(row.card.type);
     const list = byCategory.get(cat) ?? [];
     list.push(row);

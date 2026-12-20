@@ -338,3 +338,29 @@ button {
     transition: none !important;
   }
 }
+
+/* Native <dialog> modal styling: never set display unconditionally on dialog
+   so closed dialogs keep the UA display: none behavior. */
+dialog.mta-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  width: 380px;
+  max-width: 92vw;
+  max-height: 85vh;
+  overflow-y: auto;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+}
+
+dialog.mta-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.mta-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

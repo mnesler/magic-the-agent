@@ -121,17 +121,22 @@ function GoopCard({
         onClick={handleAdd}
         disabled={state === "adding" || state === "added"}
         title={state === "added" ? "Added" : "Add to deck"}
+        aria-label={
+          state === "added"
+            ? `${card.name} added to deck`
+            : `Add ${card.name} to deck`
+        }
         style={{
           position: "absolute",
           top: 6,
           right: 6,
-          width: 28,
-          height: 28,
+          width: 36,
+          height: 36,
           borderRadius: "50%",
           border: "none",
-          background: state === "added" ? "var(--mana-g)" : "rgba(46, 160, 67, 0.9)",
+          background: state === "added" ? "var(--mana-g)" : "rgba(46, 160, 67, 0.92)",
           color: "white",
-          fontSize: "1rem",
+          fontSize: "1.1rem",
           fontWeight: 700,
           lineHeight: 1,
           display: "flex",
