@@ -983,15 +983,15 @@
     <nav class="toc" aria-label="Table of contents">
       <div class="rail-score">
         <div class="rail-score-label">Code Health</div>
-        <div class="rail-score-val" id="rail-score-val">71 / 100</div>
-        <div class="rail-score-sub" id="rail-score-sub">Baseline · Grade C+</div>
+        <div class="rail-score-val" id="rail-score-val">91 / 100</div>
+        <div class="rail-score-sub" id="rail-score-sub">+20 pts vs 56eae1b · Grade A-</div>
       </div>
 
       <p class="toc-title">Sections</p>
       <ol>
         <li><a href="#overview">1. Health Score &amp; Summary</a></li>
         <li><a href="#strengths">2. What Works Well</a></li>
-        <li><a href="#findings">3. Interactive Findings (22)</a></li>
+        <li><a href="#findings">3. Interactive Findings (22/22)</a></li>
         <li><a href="#architecture">4. Architecture &amp; Data Flow</a></li>
         <li><a href="#design">5. UI &amp; Design Improvements</a></li>
         <li><a href="#metrics">6. Codebase Hotspots</a></li>
@@ -1007,7 +1007,7 @@
 
     <main>
       <div class="mobile-topbar">
-        <strong style="font-size: 14px;">Code Review · <span id="mobile-score-val">71/100</span></strong>
+        <strong style="font-size: 14px;">Code Review · <span id="mobile-score-val">91/100</span></strong>
         <button type="button" class="theme-btn" data-theme-toggle>
           <span class="icon-sun" aria-hidden="true">☀</span>
           <span class="icon-moon" aria-hidden="true">☾</span>
@@ -1016,17 +1016,17 @@
       </div>
 
       <header class="masthead">
-        <p class="eyebrow">Repository Code Review &amp; Architecture Audit</p>
+        <p class="eyebrow">Repository Code Review &amp; Post-Phase 3 Audit</p>
         <h1>Magic the Agent — Code Health Report</h1>
         <p class="lede">
-          Full-stack review of <code>mnesler/magic-the-agent</code> covering Next.js 16 App Router,
-          Mastra agent &amp; 16 tools, Postgres/pgvector repositories, Clerk auth, UI/UX accessibility,
-          evals, and Cloud Run deployment.
+          Full-stack review and 3-phase remediation report for <code>mnesler/magic-the-agent</code> covering
+          Next.js 16 App Router, Mastra agent &amp; 16 tools, Postgres/pgvector repositories, Clerk auth,
+          UI/UX accessibility, unit tests, and Cloud Run CI/deploy.
         </p>
         <div class="meta">
-          <span><strong>Reviewed commit:</strong> <code>56eae1b</code></span>
-          <span><strong>Scope:</strong> ~8,412 LOC across <code>src/</code>, <code>evals/</code>, <code>db/</code>, <code>scripts/</code></span>
-          <span><strong>Findings:</strong> 22 verified (3 Critical, 7 High, 8 Medium, 4 Low/UX)</span>
+          <span><strong>Baseline → Current:</strong> <code>56eae1b</code> (71/100) → <code>b0a33cf</code> (<strong>91/100</strong>)</span>
+          <span><strong>Scope:</strong> 10,244 LOC across <code>src/</code> &amp; <code>evals/</code></span>
+          <span><strong>Findings:</strong> 22 of 22 resolved across Phases 1–3</span>
         </div>
       </header>
 
@@ -1034,31 +1034,31 @@
       <section id="overview">
         <h2><span class="secnum">01</span> Code Health Score &amp; Executive Summary</h2>
         <p>
-          <strong>Magic the Agent</strong> has unusually clear product architecture and engineering discipline
-          in its domain core: a single ownership-checked mutation chokepoint (<code>deck-service.ts</code>),
-          per-request active-deck pinning to prevent mid-stream bleed (<code>deck-context.ts</code>),
-          thoughtful separation of instant deck management vs. user-approved card diffs, and candid inline
-          rationale comments throughout.
+          <strong>Magic the Agent</strong> started with strong domain architecture — a single ownership-checked
+          mutation chokepoint (<code>deck-service.ts</code>), per-request active-deck pinning
+          (<code>deck-context.ts</code>), and user-approved diff proposals — scoring <strong>71 / 100</strong>
+          at commit <code>56eae1b</code> due to concurrency races, unbounded pools/APIs, triple client fetches,
+          and missing lint/unit tests.
         </p>
         <p>
-          What drags the overall health score to <strong>71 / 100</strong> is a cluster of production-hardening
-          gaps: concurrency/transaction edge cases (pool-starvation deadlock risk during auto-seed, TOCTOU
-          singleton bypasses, non-transactional decklist import), unbounded paid API exposure and rate-limiter
-          flaws, triple redundant client deck fetches, a broken lint script with zero unit tests, and an
-          out-of-sync <code>deploy.sh</code>.
+          Across Phases 1–3 (commits <code>d3ed36d</code>, <code>1f0cebe</code>, <code>1ebd7c8</code>,
+          <code>1119a60</code>, and <code>b0a33cf</code> on <code>main</code>), all <strong>22 verified findings</strong>
+          have been remediated, lifting the weighted Code Health Score to <strong>91 / 100 (+20 pts)</strong>.
+          Every check in <code>npm run ci</code> (<code>typecheck</code>, ESLint 9, 26 offline unit tests across 12
+          suites, and Next.js 16 production build) passes with zero errors.
         </p>
 
         <div class="score-hero" aria-label="Code Health Score breakdown">
           <div class="gauge-wrap">
             <svg class="gauge-svg" viewBox="0 0 160 160" role="img" aria-label="Overall code health score gauge">
               <circle class="gauge-track" cx="80" cy="80" r="64" />
-              <circle class="gauge-fill" id="gauge-circle" cx="80" cy="80" r="64" stroke-dasharray="402.12" stroke-dashoffset="116.6" />
-              <text class="gauge-score" id="gauge-score-text" x="80" y="79" text-anchor="middle">71</text>
+              <circle class="gauge-fill" id="gauge-circle" cx="80" cy="80" r="64" stroke-dasharray="402.12" stroke-dashoffset="36.2" />
+              <text class="gauge-score" id="gauge-score-text" x="80" y="79" text-anchor="middle">91</text>
               <text class="gauge-denom" x="80" y="102" text-anchor="middle">out of 100</text>
             </svg>
-            <div class="grade-pill" id="grade-pill">Grade C+ · Solid Prototype</div>
+            <div class="grade-pill" id="grade-pill">Grade A- · Hardened &amp; Production Ready</div>
             <div class="gauge-caption" id="gauge-caption">
-              Check off fixes in the Findings or Roadmap below to simulate projected score gains.
+              Toggle fixes below or click <em>View Baseline</em> to compare against <code>56eae1b</code> (71/100).
             </div>
           </div>
           <div class="dim-list" id="dimension-bars"></div>
@@ -1066,20 +1066,20 @@
 
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="kpi-num" style="color: var(--sev-critical);">3</div>
-            <div class="kpi-label">Critical Issues</div>
+            <div class="kpi-num" style="color: var(--good);">22 / 22</div>
+            <div class="kpi-label">Findings Resolved</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-num" style="color: var(--sev-high);">7</div>
-            <div class="kpi-label">High Priority</div>
+            <div class="kpi-num" style="color: var(--good);">+20</div>
+            <div class="kpi-label">Health Score Lift</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-num" style="color: var(--sev-medium);">8</div>
-            <div class="kpi-label">Medium Priority</div>
+            <div class="kpi-num" style="color: var(--accent);">26</div>
+            <div class="kpi-label">Offline Unit Tests</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-num" style="color: var(--sev-low);">4</div>
-            <div class="kpi-label">Low &amp; UX Polish</div>
+            <div class="kpi-num" style="color: var(--good);">0</div>
+            <div class="kpi-label">CI &amp; Lint Errors</div>
           </div>
         </div>
       </section>
@@ -1087,11 +1087,11 @@
       <!-- 2. STRENGTHS -->
       <section id="strengths">
         <h2><span class="secnum">02</span> What Works Well</h2>
-        <p>Before refactoring anything, preserve the design decisions that already make this codebase cohesive:</p>
+        <p>Core design invariants preserved and strengthened across Phases 1–3:</p>
         <div class="strengths-grid">
           <div class="strength-card">
-            <strong>Single Ownership Chokepoint</strong>
-            <span>All deck mutations route through <code>src/lib/decks/deck-service.ts</code>, checking <code>owner_user_id</code> consistently with <code>FOR UPDATE OF p</code> locking on proposal resolution.</span>
+            <strong>Transactional Ownership Chokepoint</strong>
+            <span>All deck mutations route through <code>src/lib/decks/deck-service.ts</code> with <code>owner_user_id</code> checks, <code>FOR UPDATE</code> deck row locks, batch resolution, and atomic imports/proposals.</span>
           </div>
           <div class="strength-card">
             <strong>Per-Request Active Deck Pinning</strong>
@@ -1099,19 +1099,19 @@
           </div>
           <div class="strength-card">
             <strong>Strong Postgres Indexing &amp; Retrieval Hybrid</strong>
-            <span><code>pg_trgm</code> GIN for fuzzy names, GIN on <code>color_identity</code> and <code>functional_tags</code>, partial index on <code>is_commander_eligible</code>, plus tag + semantic + EDHREC blended re-ranking.</span>
+            <span><code>pg_trgm</code> GIN for fuzzy names, GIN on <code>color_identity</code> and <code>functional_tags</code>, scoped combo CTEs, single-query EDHREC synergy JOINs, and bounded connection pools.</span>
           </div>
           <div class="strength-card">
-            <strong>Real Eval &amp; Playwright Verification</strong>
-            <span>In-process deterministic LLM evals (25 cases, multi-turn flows, <code>EVAL_REPEAT</code> flake measurement, JUnit XML) plus real-browser Clerk-authenticated Playwright E2E scripts.</span>
+            <strong>Fast Offline CI + Live Evals</strong>
+            <span>26 offline unit tests across 12 suites + ESLint 9 + <code>tsc --noEmit</code> + Next.js build via <code>npm run ci</code>, complemented by 25 LLM evals and Playwright E2E scripts.</span>
           </div>
           <div class="strength-card">
             <strong>Pragmatic Small-Model Guardrails</strong>
-            <span>Server-side deck size math (<code>sizeIfApproved</code>), once-per-turn proposal and <code>listDeckCards</code> deduplication, and <code>PostgresStore.init()</code> promise memoization show hard-won production lessons.</span>
+            <span>Server-side deck size math (<code>sizeIfApproved</code>), tightened <code>TopicGateProcessor</code>, once-per-turn proposal deduplication, and <code>PostgresStore.init()</code> promise memoization.</span>
           </div>
           <div class="strength-card">
-            <strong>High-Signal "Why" Comments</strong>
-            <span>Inline comments consistently explain failure modes and invariants (e.g., delete-first-then-decrement for <code>CHECK (qty &gt;= 1)</code>, portal hover clamping, <code>sendTail</code> char budgeting).</span>
+            <strong>Accessible Dark Commander UI</strong>
+            <span>WCAG AAA gold/obsidian contrast (8.6:1), native top-layer <code>&lt;dialog&gt;</code>, Escape-dismissible card hover portals, visible Goop Mode pill toggle, and live Deck Sidebar telemetry.</span>
           </div>
         </div>
       </section>
@@ -1120,20 +1120,20 @@
       <section id="findings" aria-labelledby="findings-heading">
         <h2 id="findings-heading"><span class="secnum">03</span> Findings &amp; Code Improvements</h2>
         <p>
-          Filter by severity or domain, search by filename or symbol, expand any finding for root-cause
-          analysis and copyable remediation code, or toggle <em>Simulate Fix</em> to see its effect on
-          the Code Health Score.
+          All 22 findings from the initial audit have shipped on <code>main</code>. Filter by original
+          severity or domain, expand any finding to inspect the root cause and shipped commit, or toggle
+          checkboxes to compare the <code>56eae1b</code> baseline (71/100) against post-Phase 3 (91/100).
         </p>
 
         <div class="sim-banner" role="region" aria-label="Score simulator status">
           <div class="sim-banner-score">
-            Projected Score: <strong id="sim-projected">71 / 100</strong>
-            <span id="sim-delta" style="margin-left: 6px; font-weight: 600; color: var(--ink-soft);">(Baseline — 0 of 22 fixes simulated)</span>
+            Current Score: <strong id="sim-projected">91 / 100</strong>
+            <span id="sim-delta" style="margin-left: 6px; font-weight: 600; color: var(--good);">(+20 pts vs 71 baseline · 22 of 22 fixes applied)</span>
           </div>
           <div class="sim-actions">
-            <button type="button" class="btn-sm" id="btn-sim-quick">Simulate Quick Wins</button>
-            <button type="button" class="btn-sm" id="btn-sim-all">Simulate All Fixes</button>
-            <button type="button" class="btn-sm" id="btn-sim-reset">Reset</button>
+            <button type="button" class="btn-sm" id="btn-sim-quick">Phase 1 Only</button>
+            <button type="button" class="btn-sm" id="btn-sim-all">Post-Phase 3 (Current)</button>
+            <button type="button" class="btn-sm" id="btn-sim-reset">View Baseline (56eae1b)</button>
           </div>
         </div>
 
@@ -1144,7 +1144,7 @@
               id="finding-search"
               class="search-input"
               type="search"
-              placeholder="Search findings, file paths, or symbols (e.g. pool, singleton, chat.tsx)..."
+              placeholder="Search findings, file paths, commits, or symbols (e.g. pool, singleton, b0a33cf)..."
             />
             <div class="chip-group" role="group" aria-label="Filter by severity">
               <button type="button" class="chip" data-sev="all" aria-pressed="true">All</button>
@@ -1168,7 +1168,7 @@
           </div>
 
           <div class="toolbar-meta">
-            <span id="results-count" aria-live="polite">Showing 22 of 22 findings</span>
+            <span id="results-count" aria-live="polite">Showing 22 of 22 findings (all 22 resolved on main)</span>
             <div style="display: flex; gap: 8px; align-items: center;">
               <button type="button" class="btn-sm" id="btn-toggle-all" data-toggle-all aria-expanded="false">
                 <span class="lbl-expand">Expand all</span>
@@ -1185,8 +1185,8 @@
       <section id="architecture">
         <h2><span class="secnum">04</span> Architecture &amp; Data-Flow Improvements</h2>
         <p>
-          Four structural refactors eliminate the majority of runtime fragility, DB contention, and
-          maintenance drag without changing the core stack.
+          Key structural refactors shipped in Phases 1–3 that eliminated runtime fragility, DB contention,
+          and streaming render overhead without changing the core stack:
         </p>
 
         <div class="arch-grid">
@@ -1198,19 +1198,18 @@
   └─► DeckPanel   ──► GET /api/decks/active + GET /api/decks
   = 4 HTTP calls, 3 full deck hydrations per mutation</pre>
             <p style="margin: 0; color: var(--ink-soft);">
-              Each sibling refetches independently, risking transient split-brain state between sidebar and chat hover images.
+              Each sibling refetched independently, risking transient split-brain state between sidebar and chat hover images.
             </p>
           </div>
           <div class="arch-card">
-            <h4><span class="badge badge-low">After</span> Lifted <code>DeckProvider</code> Context</h4>
+            <h4><span class="badge badge-low">Shipped · 1ebd7c8</span> Lifted Deck State in <code>ChatLayout</code></h4>
             <pre class="arch-flow">Deck change / Approval / Switch
-  └─► DeckProvider (in ChatLayout)
-        ├─► GET /api/decks/active (1x)
-        ├─► GET /api/decks (1x)
-        └─► Distributes { activeDeck, decks, cardImageMap }
-  = 2 HTTP calls (-50% DB load), atomic UI consistency</pre>
+  └─► ChatLayout owns { decks, activeDeck }
+        ├─► Approve / Quick-Add ──► applies { deck } from POST (0 GETs)
+        ├─► ChatSession derives cardImageMap via useMemo
+        └─► DeckPanel renders ActiveDeckBody keyed by activeDeck.id</pre>
             <p style="margin: 0; color: var(--ink-soft);">
-              Pass <code>activeDeck</code> directly from approve/quick-add POST responses (they already return <code>{ deck }</code>!) for <strong>0 extra GETs</strong> on card edits.
+              Eliminates duplicate deck hydrations on every card edit and guarantees atomic consistency across sidebar and chat.
             </p>
           </div>
 
@@ -1222,11 +1221,11 @@ getActiveDeck():
   client = pool.connect() ──► advisory_xact_lock
     └─► getCardByName() ──► pool.query() (2nd conn!)</pre>
             <p style="margin: 0; color: var(--ink-soft);">
-              Pool exhaustion triggers self-deadlock on first-time user seeding and can saturate small Cloud SQL tiers.
+              Pool exhaustion could self-deadlock first-time user seeding and saturate small Cloud SQL tiers.
             </p>
           </div>
           <div class="arch-card">
-            <h4><span class="badge badge-low">After</span> Bounded Pools + Single-Client Transactions</h4>
+            <h4><span class="badge badge-low">Shipped · d3ed36d</span> Bounded Pools + Single-Client Transactions</h4>
             <pre class="arch-flow">pool.ts: max=6, connectionTimeoutMillis=5000, error listener
 storage.ts: max=4  |  vector.ts: max=2  (≤ 12 conns/instance)
 getActiveDeck() &amp; importDecklist():
@@ -1238,35 +1237,35 @@ getActiveDeck() &amp; importDecklist():
           </div>
         </div>
 
-        <h3>Decomposing the Two Monoliths</h3>
+        <h3>Monolith Decomposition Status</h3>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Current File</th>
-                <th class="num">LOC</th>
-                <th>Recommended Split</th>
-                <th>Key Win</th>
+                <th>Module</th>
+                <th class="num">Before → Now</th>
+                <th>Status</th>
+                <th>Outcome / Next Optional Step</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td><code>src/app/chat/chat.tsx</code></td>
-                <td class="num">1,073</td>
-                <td><code>chat-session.tsx</code>, <code>message-bubble.tsx</code>, <code>tool-call-chip.tsx</code>, <code>thread-switcher.tsx</code>, <code>chat-input-form.tsx</code>, <code>chat-empty-state.tsx</code>, <code>chat-utils.ts</code></td>
-                <td>Isolates streaming renders, memoizes <code>autoLinkCardNames</code> + <code>DefaultChatTransport</code>, replaces 17 <code>any</code> casts with typed tool-part guards.</td>
+                <td class="num">1,073 → 506 LOC</td>
+                <td><span class="badge badge-low">Done · b0a33cf</span></td>
+                <td>Split into 6 typed modules (<code>message-bubble.tsx</code>, <code>tool-call-chip.tsx</code>, <code>thread-switcher.tsx</code>, <code>chat-input-form.tsx</code>, <code>chat-empty-state.tsx</code>, <code>chat-utils.ts</code>); 0 <code>any</code> warnings.</td>
               </tr>
               <tr>
                 <td><code>src/lib/decks/deck-service.ts</code></td>
-                <td class="num">838</td>
-                <td><code>deck-crud.ts</code>, <code>proposal-service.ts</code>, <code>deck-import.ts</code>, <code>deck-queries.ts</code></td>
-                <td>Clean transactional boundaries, shared <code>withTransaction(fn)</code> helper, testable pure validation rules.</td>
+                <td class="num">838 → 978 LOC</td>
+                <td><span class="badge badge-medium">Future Optional</span></td>
+                <td>All transactional &amp; concurrency fixes shipped; can optionally split into <code>deck-crud.ts</code>, <code>proposal-service.ts</code>, and <code>deck-import.ts</code> later.</td>
               </tr>
               <tr>
                 <td><code>src/lib/mastra/tools/fill-deck.ts</code></td>
-                <td class="num">426</td>
-                <td>Extract <code>src/lib/decks/fill-planner.ts</code> (pure strategy phases + pip-weighted basic land math)</td>
-                <td>Unit-testable fill math, enforces <code>maxPriceUsd</code> across Phase 2 combos, coalesces stacked basic lands.</td>
+                <td class="num">426 → 442 LOC</td>
+                <td><span class="badge badge-medium">Future Optional</span></td>
+                <td>Phase 2 combo budget enforcement shipped; pure fill-planner extraction remains an optional future refactor.</td>
               </tr>
             </tbody>
           </table>
@@ -1277,39 +1276,37 @@ getActiveDeck() &amp; importDecklist():
       <section id="design">
         <h2><span class="secnum">05</span> UI, UX &amp; Design Improvements</h2>
         <p>
-          The app's dark Commander palette, git-diff proposals, and portal-clamped card previews establish a
-          strong visual identity. Addressing these six design and accessibility improvements will elevate it
-          from developer prototype to polished product.
+          All four core UI, UX, and accessibility upgrades recommended in the initial audit have now shipped
+          on <code>main</code> across Phases 2 and 3.
         </p>
 
         <div class="design-grid">
           <!-- Contrast -->
           <div class="design-card">
-            <h4>1. Fix WCAG AA Contrast on Accent Buttons</h4>
+            <h4><span class="badge badge-low" style="margin-right: 6px;">Shipped</span> 1. WCAG AAA Contrast on Accent Buttons</h4>
             <p>
-              <code>--accent: #b8860b</code> with white text measures <strong>3.35:1</strong> (fails WCAG AA 4.5:1)
-              on user bubbles, Send, Approve, and Landing CTA. Switch primary CTA text to deep obsidian
-              on warm gold, or darken the button surface to <code>#8f6500</code>.
+              Replaced <code>--accent: #b8860b</code> + white text (3.35:1, failing AA) with warm gold
+              <code>#d4a329</code> + obsidian ink <code>#12100b</code> (<strong>8.6:1 AAA</strong>) across user bubbles,
+              Send, Approve, and Landing CTA (<code>1ebd7c8</code>).
             </p>
             <div class="contrast-demo">
               <div class="swatch-box" style="background: #b8860b; color: #ffffff;">
                 Approve Changes
-                <span class="swatch-sub">Current: 3.35:1 ✗ Fail AA</span>
+                <span class="swatch-sub">Before: 3.35:1 ✗ Fail AA</span>
               </div>
               <div class="swatch-box" style="background: #d4a329; color: #12100b;">
                 Approve Changes
-                <span class="swatch-sub">Proposed: 8.6:1 ✓ AAA</span>
+                <span class="swatch-sub">Shipped: 8.6:1 ✓ AAA</span>
               </div>
             </div>
           </div>
 
           <!-- Goop Mode Toggle -->
           <div class="design-card">
-            <h4>2. Make Goop Mode a First-Class Toggle</h4>
+            <h4><span class="badge badge-low" style="margin-right: 6px;">Shipped</span> 2. First-Class Goop Mode Toggle</h4>
             <p>
-              Currently Goop Mode is hidden behind typing <code>/goop</code> — once the empty state disappears,
-              nothing in the UI tells users how to enter or exit visual browsing mode. Add a persistent pill
-              toggle directly in the chat header or composer bar (keeping <code>/goop</code> as a power-user alias).
+              Added a persistent <code>aria-pressed</code> Goop Mode pill button directly in the chat header bar
+              (<code>b0a33cf</code>) while keeping <code>/goop</code> as a power-user slash command alias.
             </p>
             <div class="mock-ui">
               <div class="mock-bar">
@@ -1318,7 +1315,7 @@ getActiveDeck() &amp; importDecklist():
                   <button type="button" class="mock-pill" id="demo-goop-toggle" aria-pressed="true">
                     ✦ Goop Mode: ON
                   </button>
-                  <span style="padding: 3px 8px; border: 1px solid #2a2a35; border-radius: 4px; color: #9e9eb5; font-size: 11px;">+ New</span>
+                  <span style="padding: 3px 8px; border: 1px solid #2a2a35; border-radius: 4px; color: #9e9eb5; font-size: 11px;">new thread</span>
                 </div>
               </div>
               <div id="demo-goop-hint" style="margin-top: 8px; font-size: 11.5px; color: #6ee79c;">
@@ -1329,11 +1326,11 @@ getActiveDeck() &amp; importDecklist():
 
           <!-- Deck Panel Upgrade -->
           <div class="design-card">
-            <h4>3. Deck Sidebar: <code>X/100</code> Progress, Mini Curve &amp; Quick Filter</h4>
+            <h4><span class="badge badge-low" style="margin-right: 6px;">Shipped</span> 3. Deck Sidebar Telemetry &amp; Quick Filter</h4>
             <p>
-              <code>DeckPanel</code> currently shows only mainboard count (<code>Cards (99)</code>), no mana curve,
-              no total price, no filter input, and no way to remove a card without chatting. Adding a compact
-              telemetry header + inline filter makes 100-card decks effortless to scan.
+              Shipped <code>DeckTelemetry</code> (<code>X/100</code> badge, avg nonland CMC, estimated USD value,
+              and 7-bucket mana curve) plus a keyed inline card filter in <code>DeckPanel</code> / <code>CardList</code>
+              (<code>b0a33cf</code>).
             </p>
             <div class="mock-ui">
               <div style="display: flex; justify-content: space-between; align-items: baseline;">
@@ -1341,7 +1338,7 @@ getActiveDeck() &amp; importDecklist():
                 <span style="font-family: monospace; color: #4ade80; font-weight: 700;">100 / 100 · $412</span>
               </div>
               <div class="curve-bars" aria-label="Sample mana curve preview">
-                <div class="curve-col"><div class="curve-bar" style="height: 22%;"></div><span class="curve-lbl">1</span></div>
+                <div class="curve-col"><div class="curve-bar" style="height: 22%;"></div><span class="curve-lbl">0–1</span></div>
                 <div class="curve-col"><div class="curve-bar" style="height: 68%;"></div><span class="curve-lbl">2</span></div>
                 <div class="curve-col"><div class="curve-bar" style="height: 92%;"></div><span class="curve-lbl">3</span></div>
                 <div class="curve-col"><div class="curve-bar" style="height: 60%;"></div><span class="curve-lbl">4</span></div>
@@ -1350,22 +1347,21 @@ getActiveDeck() &amp; importDecklist():
                 <div class="curve-col"><div class="curve-bar" style="height: 15%;"></div><span class="curve-lbl">7+</span></div>
               </div>
               <div style="margin-top: 8px; display: flex; gap: 6px; align-items: center;">
-                <span style="flex: 1; background: #1f1f28; border: 1px solid #2a2a35; border-radius: 4px; padding: 4px 8px; color: #8888a0;">Filter 99 cards…</span>
-                <span style="font-size: 11px; color: #9e9eb5;">Avg CMC: 3.1</span>
+                <span style="flex: 1; background: #1f1f28; border: 1px solid #2a2a35; border-radius: 4px; padding: 4px 8px; color: #8888a0;">Filter cards by name or type…</span>
+                <span style="font-size: 11px; color: #9e9eb5;">Avg 3.1 CMC</span>
               </div>
             </div>
           </div>
 
           <!-- Native Dialog & Styling System -->
           <div class="design-card">
-            <h4>4. Native <code>&lt;dialog&gt;</code>, Escape-Dismiss Hover &amp; CSS Classes</h4>
+            <h4><span class="badge badge-low" style="margin-right: 6px;">Shipped</span> 4. Native <code>&lt;dialog&gt;</code>, Escape Hover &amp; 36px Targets</h4>
             <p>
-              Replace <code>CreateDeckModal</code>'s fixed <code>&lt;div&gt;</code> with native
-              <code>&lt;dialog&gt;</code> + <code>showModal()</code> (automatic focus trap, <code>::backdrop</code>,
-              top-layer stacking, and <code>Esc</code> dismiss). Add <code>Escape</code> dismissal to
-              <code>CardNameSpan</code> (WCAG 1.4.13), increase Goop <code>+</code> targets from 28px to 36–44px
-              with <code>aria-label</code>, and migrate repeated inline styles in <code>chat.tsx</code> into
-              semantic CSS modules or utility classes in <code>globals.css</code>.
+              Migrated <code>CreateDeckModal</code> to native <code>&lt;dialog&gt;</code> + <code>showModal()</code>
+              + <code>closedby="any"</code> (with Safari pointer fallback) + <code>AbortController</code>, added
+              <code>Escape</code> and scroll/resize dismissal to <code>CardNameSpan</code> (WCAG 1.4.13), and
+              enlarged Goop <code>+</code> buttons to 36×36px with card-specific <code>aria-label</code>
+              (<code>b0a33cf</code>).
             </p>
           </div>
         </div>
@@ -1374,15 +1370,15 @@ getActiveDeck() &amp; importDecklist():
       <!-- 6. CODEBASE HOTSPOTS -->
       <section id="metrics">
         <h2><span class="secnum">06</span> Codebase Metrics &amp; Complexity Hotspots</h2>
-        <p>Static measurements captured directly from the repository at commit <code>56eae1b</code>:</p>
+        <p>Before vs. after static measurements comparing baseline <code>56eae1b</code> to post-Phase 3 <code>b0a33cf</code>:</p>
 
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>Metric / File Hotspot</th>
-                <th class="num">Measured</th>
-                <th>Target</th>
+                <th class="num">Before (56eae1b)</th>
+                <th class="num">Now (b0a33cf)</th>
                 <th>Notes</th>
               </tr>
             </thead>
@@ -1390,50 +1386,50 @@ getActiveDeck() &amp; importDecklist():
               <tr>
                 <td>Total source + eval LOC</td>
                 <td class="num">8,412</td>
-                <td>—</td>
-                <td>Compact, easy to reason about and refactor incrementally.</td>
+                <td class="num">10,244</td>
+                <td>Includes 12 unit test suites, extracted pure modules, and deck telemetry UI.</td>
               </tr>
               <tr>
-                <td>Largest file: <code>src/app/chat/chat.tsx</code></td>
+                <td><code>src/app/chat/chat.tsx</code></td>
                 <td class="num">1,073 LOC</td>
-                <td>&lt; 300 LOC</td>
-                <td>Contains 7 components, 17 <code>any</code> occurrences, inline styles.</td>
+                <td class="num">506 LOC</td>
+                <td>Cut by 53%; split into 6 focused modules with 0 <code>any</code> warnings.</td>
               </tr>
               <tr>
-                <td>2nd largest: <code>src/lib/decks/deck-service.ts</code></td>
-                <td class="num">838 LOC</td>
-                <td>&lt; 350 LOC</td>
-                <td>Split CRUD, Proposals, and Import into cohesive services.</td>
+                <td>ESLint <code>no-explicit-any</code> warnings in <code>src/</code></td>
+                <td class="num">36+</td>
+                <td class="num">3</td>
+                <td>Remaining 3 are in <code>card-repo.ts</code>, <code>deck-service.ts</code>, and <code>deck-agent.ts</code>.</td>
               </tr>
               <tr>
-                <td>3rd largest: <code>src/lib/mastra/tools/fill-deck.ts</code></td>
-                <td class="num">426 LOC</td>
-                <td>&lt; 250 LOC</td>
-                <td>Extract pure fill-planning logic for deterministic unit testing.</td>
-              </tr>
-              <tr>
-                <td>Explicit <code>any</code> occurrences in <code>src/</code></td>
-                <td class="num">57</td>
-                <td>&lt; 10</td>
-                <td>Top offenders: <code>chat.tsx</code> (17), <code>topic-gate.ts</code> (7), <code>deck-agent.ts</code> (7), <code>delete-confirmation.ts</code> (5).</td>
-              </tr>
-              <tr>
-                <td>Unit tests (pure logic, no DB/LLM)</td>
+                <td>Offline unit tests (no DB/LLM)</td>
                 <td class="num">0</td>
-                <td>30+ cases</td>
-                <td>High-leverage pure functions currently have zero fast offline test coverage.</td>
+                <td class="num">26 (12 suites)</td>
+                <td>Covers parser, rate limiter, retry, color identity, deck analysis, topic gate, auto-linking, and chat utils.</td>
               </tr>
               <tr>
-                <td>Lint check (<code>npm run lint</code>)</td>
+                <td>Lint &amp; CI pipeline (<code>npm run ci</code>)</td>
                 <td class="num">Broken</td>
-                <td>Passing in CI</td>
-                <td>Next 16 removed <code>next lint</code>; needs ESLint 9 flat config + GitHub Actions.</td>
+                <td class="num">Passing (0 err)</td>
+                <td>ESLint 9 flat config + local <code>scripts/ci.mjs</code> + keyless WIF GitHub Actions.</td>
               </tr>
               <tr>
-                <td>Tracked build/scratch artifacts</td>
-                <td class="num">2 files</td>
-                <td>0</td>
-                <td><code>tsconfig.tsbuildinfo</code> (due to <code>.gitignore</code> typo) + <code>kimik3_plan.md</code>.</td>
+                <td>Peak Postgres pool connections / instance</td>
+                <td class="num">30 (3 × 10)</td>
+                <td class="num">12 (6 + 4 + 2)</td>
+                <td>Explicit caps + 5s connect timeout + 15s statement timeout + error listeners.</td>
+              </tr>
+              <tr>
+                <td>HTTP GETs on card approve / quick-add</td>
+                <td class="num">4</td>
+                <td class="num">0</td>
+                <td>POST <code>{ deck }</code> response updates lifted <code>ChatLayout</code> state directly.</td>
+              </tr>
+              <tr>
+                <td>Tracked build artifacts</td>
+                <td class="num">1 (<code>tsbuildinfo</code>)</td>
+                <td class="num">0</td>
+                <td>Untracked <code>tsconfig.tsbuildinfo</code> and fixed <code>.gitignore</code> pattern.</td>
               </tr>
             </tbody>
           </table>
@@ -1442,10 +1438,10 @@ getActiveDeck() &amp; importDecklist():
 
       <!-- 7. REMEDIATION ROADMAP -->
       <section id="roadmap">
-        <h2><span class="secnum">07</span> Prioritized Remediation Roadmap</h2>
+        <h2><span class="secnum">07</span> Completed Remediation Roadmap</h2>
         <p>
-          Track progress directly below — checked items persist in <code>localStorage</code> and sync with
-          the live Code Health Score simulator above.
+          All 3 phases are complete on <code>main</code>. Check or uncheck items below to test how each
+          phase contributed to the <strong>71 → 91</strong> Code Health Score lift.
         </p>
 
         <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;">
