@@ -181,7 +181,7 @@ export function CardList({
                       {qty > 1 && (
                         <span
                           style={{
-                            fontFamily: "monospace",
+                            fontVariantNumeric: "tabular-nums",
                             fontSize: "0.75rem",
                             color: "var(--accent)",
                             marginRight: "0.35rem",
@@ -192,7 +192,7 @@ export function CardList({
                       )}
                       <CardNameSpan imageUrl={card.imageUrl}>{card.name}</CardNameSpan>
                     </div>
-                    <span style={{ fontFamily: "monospace", fontSize: "0.7rem", color: "var(--text-muted)" }}>
+                    <span style={{ fontVariantNumeric: "tabular-nums", fontSize: "0.7rem", color: "var(--text-muted)" }}>
                       <ManaCost cost={card.manaCost} />
                     </span>
                   </div>

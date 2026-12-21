@@ -9,6 +9,8 @@ import { CreateDeckModal } from "./create-deck-modal";
 import { RenameDeleteControls } from "./rename-delete-controls";
 import { ExportDeckButton } from "./export-deck-button";
 import { DeckTelemetry } from "./deck-telemetry";
+import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
 
 export function DeckPanel({
   decks,
@@ -43,15 +45,7 @@ export function DeckPanel({
         overflowY: "auto",
       }}
     >
-      <h2
-        style={{
-          fontSize: "0.85rem",
-          color: "var(--text-muted)",
-          textTransform: "uppercase",
-          letterSpacing: "0.05em",
-          marginBottom: "0.5rem",
-        }}
-      >
+      <h2 className="section-label" style={{ fontSize: "var(--fs-xs)", marginBottom: "0.5rem" }}>
         Decks
       </h2>
 
@@ -65,51 +59,24 @@ export function DeckPanel({
       )}
 
       {loadError && (
-        <div style={{ fontSize: "0.85rem", marginBottom: "1rem" }}>
-          <div style={{ color: "var(--diff-remove-text)", marginBottom: "0.5rem" }}>
-            Couldn’t load your decks.
-          </div>
-          <button
-            type="button"
-            onClick={onRetry}
-            style={{
-              background: "transparent",
-              border: "1px solid var(--border)",
-              color: "var(--text)",
-              borderRadius: "4px",
-              padding: "0.25rem 0.6rem",
-              fontSize: "0.8rem",
-            }}
-          >
+        <Alert tone="error" style={{ marginBottom: "1rem" }}>
+          <span>Couldn’t load your decks.</span>
+          <Button variant="ghost" size="sm" onClick={onRetry}>
             Retry
-          </button>
-        </div>
+          </Button>
+        </Alert>
       )}
 
-      {!loadError && activeDeck === undefined && (
-        <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Loading…</div>
-      )}
+      {!loadError && activeDeck === undefined && <DeckSkeleton />}
 
       {!loadError && activeDeck === null && (
         <>
-          <div style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginBottom: "1rem" }}>
+          <p style={{ color: "var(--text-muted)", fontSize: "var(--fs-sm)", marginBottom: "1rem" }}>
             No deck yet — create one to get started.
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCreate(true)}
-            style={{
-              width: "100%",
-              background: "var(--accent)",
-              color: "var(--accent-ink)",
-              border: "none",
-              borderRadius: "6px",
-              padding: "0.5rem",
-              fontWeight: 600,
-            }}
-          >
+          </p>
+          <Button variant="primary" onClick={() => setShowCreate(true)} style={{ width: "100%" }}>
             + Create a deck
-          </button>
+          </Button>
         </>
       )}
 
@@ -134,6 +101,21 @@ export function DeckPanel({
   );
 }
 
+// Placeholder shaped like the loaded panel (name, commander art, rows) so
+// the sidebar doesn't jump when the deck arrives.
+function DeckSkeleton() {
+  return (
+    <div role="status" aria-label="Loading deck" style={{ display: "grid", gap: "0.5rem" }}>
+      <span className="skeleton" style={{ height: "1.1rem", width: "60%" }} />
+      <span className="skeleton" style={{ height: "0.8rem", width: "40%" }} />
+      <span className="skeleton" style={{ aspectRatio: "5 / 4", width: "100%", borderRadius: "var(--radius-lg)" }} />
+      {Array.from({ length: 6 }, (_, i) => (
+        <span key={i} className="skeleton" style={{ height: "1.6rem", width: "100%" }} />
+      ))}
+    </div>
+  );
+}
+
 // Keyed by deck.id in DeckPanel so inline filter text, rename form, and
 // card-list animation baselines reset cleanly on every deck switch.
 function ActiveDeckBody({
@@ -148,7 +130,7 @@ function ActiveDeckBody({
 
   return (
     <>
-      <div style={{ fontWeight: 600, fontSize: "1rem", marginBottom: "0.25rem" }}>
+      <div style={{ fontWeight: 700, fontSize: "var(--fs-lg)", marginBottom: "0.25rem", overflowWrap: "anywhere" }}>
         {deck.name}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -164,34 +146,17 @@ function ActiveDeckBody({
 
       <DeckTelemetry deck={deck} />
 
-      <div
-        style={{
-          fontSize: "0.7rem",
-          color: "var(--text-muted)",
-          textTransform: "uppercase",
-          marginBottom: "0.4rem",
-        }}
-      >
-        Cards ({mainboardCount})
-      </div>
+      <div className="section-label">Cards ({mainboardCount})</div>
 
       {deck.cards.length > 0 && (
         <input
           type="search"
+          className="input"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter cards by name or type…"
           aria-label="Filter deck cards"
-          style={{
-            width: "100%",
-            background: "var(--bg-elev-2)",
-            border: "1px solid var(--border)",
-            color: "var(--text)",
-            borderRadius: "4px",
-            padding: "0.35rem 0.5rem",
-            fontSize: "0.78rem",
-            marginBottom: "0.6rem",
-          }}
+          style={{ marginBottom: "0.6rem" }}
         />
       )}
 

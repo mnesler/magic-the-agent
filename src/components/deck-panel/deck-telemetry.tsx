@@ -90,7 +90,7 @@ export function DeckTelemetry({ deck }: { deck: DeckDetail }) {
           gap: "0.4rem",
           flexWrap: "wrap",
           fontSize: "0.72rem",
-          fontFamily: "monospace",
+          fontVariantNumeric: "tabular-nums",
         }}
       >
         <span
@@ -151,7 +151,7 @@ export function DeckTelemetry({ deck }: { deck: DeckDetail }) {
                 <span
                   style={{
                     fontSize: "0.6rem",
-                    fontFamily: "monospace",
+                    fontVariantNumeric: "tabular-nums",
                     color: bucket.count > 0 ? "var(--text-muted)" : "transparent",
                     lineHeight: 1,
                   }}
@@ -179,7 +179,7 @@ export function DeckTelemetry({ deck }: { deck: DeckDetail }) {
                 <span
                   style={{
                     fontSize: "0.6rem",
-                    fontFamily: "monospace",
+                    fontVariantNumeric: "tabular-nums",
                     color: "var(--text-muted)",
                     lineHeight: 1,
                   }}

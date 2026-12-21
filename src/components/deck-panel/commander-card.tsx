@@ -31,7 +31,7 @@ export function CommanderCard({ commanders }: { commanders: MTGCard[] }) {
           </div>
           <div
             style={{
-              fontFamily: "monospace",
+              fontVariantNumeric: "tabular-nums",
               fontSize: "0.8rem",
               color: "var(--accent-bright)",
             }}

@@ -71,15 +71,8 @@ export function RenameDeleteControls({
           }}
           aria-label="Deck name"
           autoFocus
-          style={{
-            flex: 1,
-            background: "var(--bg-elev-2)",
-            border: "1px solid var(--border)",
-            color: "var(--text)",
-            borderRadius: "4px",
-            padding: "0.25rem 0.4rem",
-            fontSize: "0.85rem",
-          }}
+          className="input"
+          style={{ flex: 1, width: "auto", minWidth: 0 }}
         />
         <Button type="submit" variant="primary" size="sm" disabled={busy}>
           Save

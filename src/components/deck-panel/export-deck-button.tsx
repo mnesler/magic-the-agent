@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { DeckDetail } from "@/lib/decks/types";
 import { formatDecklistForExport } from "@/lib/decks/export-format";
+import { Button } from "@/components/ui/button";
 
 // Copies the deck as a plaintext list to the clipboard -- the standard way
 // to get a deck into Moxfield (paste-import) or MTG Arena (its own client
@@ -23,13 +24,14 @@ export function ExportDeckButton({ deck }: { deck: DeckDetail }) {
   };
 
   return (
-    <button
-      type="button"
+    <Button
+      variant="quiet"
+      size="sm"
       onClick={handleExport}
       title="Copy decklist -- paste into Moxfield or MTG Arena"
-      style={{ background: "transparent", border: "none", color: "var(--text-muted)", fontSize: "0.75rem", padding: 0 }}
+      aria-live="polite"
     >
       {status === "copied" ? "✓ Copied" : status === "error" ? "✗ Copy failed" : "⧉ Export"}
-    </button>
+    </Button>
   );
 }

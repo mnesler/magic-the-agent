@@ -25,16 +25,9 @@ export function DeckSwitcher({
         }
         onSelect(e.target.value);
       }}
-      style={{
-        width: "100%",
-        background: "var(--bg-elev-2)",
-        color: "var(--text)",
-        border: "1px solid var(--border)",
-        borderRadius: "6px",
-        padding: "0.4rem",
-        fontSize: "0.85rem",
-        marginBottom: "0.75rem",
-      }}
+      className="input"
+      aria-label="Active deck"
+      style={{ marginBottom: "0.75rem", padding: "0.4rem" }}
     >
       {decks.map((d) => (
         <option key={d.id} value={d.id}>

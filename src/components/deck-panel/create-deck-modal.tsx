@@ -284,7 +284,7 @@ export function CreateDeckModal({
                   disabled={!isSelected && selected.length >= 2}
                 />
                 {card.name}{" "}
-                <span style={{ color: "var(--text-muted)", fontFamily: "monospace", fontSize: "0.75rem" }}>
+                <span style={{ color: "var(--text-muted)", fontVariantNumeric: "tabular-nums", fontSize: "0.75rem" }}>
                   <ManaCost cost={card.manaCost} />
                 </span>
               </label>
