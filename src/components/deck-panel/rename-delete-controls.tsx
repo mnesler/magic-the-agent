@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { DeckDetail } from "@/lib/decks/types";
+import { Button } from "@/components/ui/button";
 
 export function RenameDeleteControls({
   deck,
@@ -80,36 +81,12 @@ export function RenameDeleteControls({
             fontSize: "0.85rem",
           }}
         />
-        <button
-          type="submit"
-          disabled={busy}
-          style={{
-            background: "var(--accent)",
-            color: "var(--accent-ink)",
-            border: "none",
-            borderRadius: "4px",
-            padding: "0.25rem 0.5rem",
-            fontSize: "0.75rem",
-            fontWeight: 600,
-          }}
-        >
+        <Button type="submit" variant="primary" size="sm" disabled={busy}>
           Save
-        </button>
-        <button
-          type="button"
-          onClick={cancelRename}
-          disabled={busy}
-          style={{
-            background: "transparent",
-            color: "var(--text-muted)",
-            border: "1px solid var(--border)",
-            borderRadius: "4px",
-            padding: "0.25rem 0.45rem",
-            fontSize: "0.75rem",
-          }}
-        >
+        </Button>
+        <Button variant="ghost" size="sm" onClick={cancelRename} disabled={busy}>
           Cancel
-        </button>
+        </Button>
       </form>
     );
   }
@@ -122,46 +99,29 @@ export function RenameDeleteControls({
           gap: "0.4rem",
           alignItems: "center",
           marginBottom: "0.5rem",
-          fontSize: "0.75rem",
+          fontSize: "var(--fs-xs)",
           color: "var(--text-muted)",
         }}
       >
         Delete this deck?
-        <button
-          type="button"
-          onClick={submitDelete}
-          disabled={busy}
-          style={{ background: "rgba(200,50,50,0.8)", color: "white", border: "none", borderRadius: "4px", padding: "0.2rem 0.5rem", fontSize: "0.75rem" }}
-        >
-          Yes
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirmingDelete(false)}
-          style={{ background: "transparent", color: "var(--text-muted)", border: "1px solid var(--border)", borderRadius: "4px", padding: "0.2rem 0.5rem", fontSize: "0.75rem" }}
-        >
+        <Button variant="danger" size="sm" onClick={submitDelete} disabled={busy}>
+          Delete
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)}>
           Cancel
-        </button>
+        </Button>
       </div>
     );
   }
 
   return (
     <div style={{ display: "flex", gap: "0.75rem", marginBottom: "0.5rem" }}>
-      <button
-        type="button"
-        onClick={() => setRenaming(true)}
-        style={{ background: "transparent", border: "none", color: "var(--text-muted)", fontSize: "0.75rem", padding: 0 }}
-      >
+      <Button variant="quiet" size="sm" onClick={() => setRenaming(true)}>
         ✎ Rename
-      </button>
-      <button
-        type="button"
-        onClick={() => setConfirmingDelete(true)}
-        style={{ background: "transparent", border: "none", color: "var(--text-muted)", fontSize: "0.75rem", padding: 0 }}
-      >
+      </Button>
+      <Button variant="quiet" size="sm" onClick={() => setConfirmingDelete(true)}>
         🗑 Delete
-      </button>
+      </Button>
     </div>
   );
 }

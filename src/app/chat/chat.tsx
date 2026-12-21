@@ -19,6 +19,8 @@ import { ThreadSwitcher } from "./thread-switcher";
 import { ChatInputForm } from "./chat-input-form";
 import { EmptyState } from "./chat-empty-state";
 import { MessageBubble } from "./message-bubble";
+import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
 
 export function Chat({
   userId,
@@ -293,9 +295,8 @@ function ChatSession({
           justifyContent: "space-between",
           alignItems: "center",
           gap: "0.5rem",
-          fontSize: "0.75rem",
+          fontSize: "var(--fs-xs)",
           color: "var(--text-muted)",
-          fontFamily: "monospace",
         }}
       >
         <span style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0, flex: 1 }}>
@@ -307,55 +308,19 @@ function ChatSession({
             refreshTick={messages.length}
             onSwitch={onSwitchThread}
           />
-          <button
-            type="button"
+          <Button
+            variant="toggle"
             aria-pressed={goopMode}
             onClick={() => setGoop(!goopMode)}
             title="Toggle Goop Mode (visual card-grid browsing; /goop also works)"
-            style={{
-              background: goopMode ? "rgba(74, 158, 107, 0.16)" : "transparent",
-              color: goopMode ? "var(--mana-g)" : "var(--text-muted)",
-              border: `1px solid ${goopMode ? "var(--mana-g)" : "var(--border)"}`,
-              borderRadius: "999px",
-              padding: "0.18rem 0.55rem",
-              fontSize: "0.7rem",
-              fontFamily: "inherit",
-              fontWeight: goopMode ? 700 : 500,
-              cursor: "pointer",
-              flexShrink: 0,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.3rem",
-            }}
+            style={{ flexShrink: 0 }}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                width: "6px",
-                height: "6px",
-                borderRadius: "50%",
-                background: goopMode ? "var(--mana-g)" : "var(--text-muted)",
-              }}
-            />
-            {goopMode ? "GOOP ON" : "Goop"}
-          </button>
+            {goopMode ? "Goop on" : "Goop"}
+          </Button>
         </span>
-        <button
-          type="button"
-          onClick={onNewThread}
-          style={{
-            background: "transparent",
-            border: "1px solid var(--border)",
-            color: "var(--text-muted)",
-            padding: "0.25rem 0.5rem",
-            borderRadius: "4px",
-            fontSize: "0.7rem",
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          new thread
-        </button>
+        <Button variant="ghost" size="sm" onClick={onNewThread} style={{ flexShrink: 0 }}>
+          + New thread
+        </Button>
       </div>
 
       <div
@@ -412,91 +377,29 @@ function ChatSession({
         )}
 
         {goopBanner && (
-          <div
-            role="status"
-            style={{
-              background: "rgba(46, 160, 67, 0.1)",
-              border: "1px solid rgba(46, 160, 67, 0.3)",
-              borderRadius: "6px",
-              padding: "0.5rem 0.75rem",
-              color: "var(--mana-g)",
-              fontSize: "0.8rem",
-              alignSelf: "center",
-              fontFamily: "monospace",
-            }}
-          >
+          <Alert tone="success" style={{ alignSelf: "center" }}>
             {goopBanner}
-          </div>
+          </Alert>
         )}
 
         {showSlowBanner && (
-          <div
-            role="status"
-            style={{
-              background: "rgba(184, 134, 11, 0.08)",
-              border: "1px solid rgba(184, 134, 11, 0.3)",
-              borderRadius: "6px",
-              padding: "0.5rem 0.75rem",
-              color: "var(--text-muted)",
-              fontSize: "0.8rem",
-              alignSelf: "flex-start",
-            }}
-          >
+          <Alert tone="warning" style={{ alignSelf: "flex-start", display: "block" }}>
             Still working — the model is taking longer than usual. You can
             keep waiting, or{" "}
-            <button
-              type="button"
-              onClick={() => stop()}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "var(--accent-bright)",
-                cursor: "pointer",
-                padding: 0,
-                textDecoration: "underline",
-                fontSize: "inherit",
-              }}
-            >
+            <Button variant="link" onClick={() => stop()}>
               stop the response
-            </button>
+            </Button>
             .
-          </div>
+          </Alert>
         )}
 
         {error && (
-          <div
-            role="alert"
-            style={{
-              background: "rgba(200, 50, 50, 0.1)",
-              border: "1px solid rgba(200, 50, 50, 0.3)",
-              borderRadius: "6px",
-              padding: "0.75rem",
-              color: "#ff8888",
-              fontSize: "0.85rem",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              flexWrap: "wrap",
-            }}
-          >
+          <Alert tone="error">
             <span>Something went wrong: {error.message}</span>
-            <button
-              type="button"
-              onClick={() => regenerate()}
-              style={{
-                background: "transparent",
-                border: "1px solid rgba(200, 50, 50, 0.5)",
-                color: "#ff8888",
-                borderRadius: "4px",
-                padding: "0.25rem 0.6rem",
-                fontSize: "0.8rem",
-                cursor: "pointer",
-                flexShrink: 0,
-              }}
-            >
+            <Button variant="ghost" size="sm" onClick={() => regenerate()}>
               Retry
-            </button>
-          </div>
+            </Button>
+          </Alert>
         )}
       </div>
 

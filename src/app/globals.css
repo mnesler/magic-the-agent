@@ -32,13 +32,41 @@
   --rarity-rare: var(--accent-bright);
   --rarity-mythic: #ff6a00;
 
-  /* Git-like diff view */
-  --diff-add-bg: rgba(46, 160, 67, 0.12);
-  --diff-add-border: rgba(46, 160, 67, 0.4);
-  --diff-add-text: #4ade80;
-  --diff-remove-bg: rgba(200, 50, 50, 0.12);
-  --diff-remove-border: rgba(200, 50, 50, 0.4);
-  --diff-remove-text: #ff8888;
+  /* Semantic status tones -- the single source for error/success/warning
+     colors (previously hardcoded #ff8888 / rgba reds across components). */
+  --danger: #ff8888;
+  --danger-solid: #c83232;
+  --danger-bg: rgba(200, 50, 50, 0.12);
+  --danger-border: rgba(200, 50, 50, 0.4);
+  --success: #4ade80;
+  --success-bg: rgba(46, 160, 67, 0.12);
+  --success-border: rgba(46, 160, 67, 0.4);
+  --warning: var(--accent-bright);
+  --warning-bg: rgba(212, 163, 41, 0.08);
+  --warning-border: rgba(212, 163, 41, 0.3);
+
+  /* Git-like diff view (aliases of the status tones) */
+  --diff-add-bg: var(--success-bg);
+  --diff-add-border: var(--success-border);
+  --diff-add-text: var(--success);
+  --diff-remove-bg: var(--danger-bg);
+  --diff-remove-border: var(--danger-border);
+  --diff-remove-text: var(--danger);
+
+  /* Type scale (rem, so it honors the user's browser font-size setting) */
+  --fs-2xs: 0.7rem;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.85rem;
+  --fs-md: 0.95rem;
+  --fs-lg: 1.15rem;
+  --fs-xl: 1.5rem;
+  --fs-display: clamp(2.25rem, 1.5rem + 3vw, 3.5rem);
+
+  /* Shape */
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
 }
 
 * {
@@ -54,8 +82,13 @@ body {
   color: var(--text);
   font-family: var(--font-manrope), -apple-system, BlinkMacSystemFont,
     "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  font-size: 14px;
   line-height: 1.5;
+}
+
+/* 87.5% = 14px at the browser default, but still scales with the user's
+   font-size preference (a fixed 14px ignored it). */
+html {
+  font-size: 87.5%;
 }
 
 a {
@@ -74,13 +107,16 @@ button {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 2rem;
   text-align: center;
 }
 
 .landing h1 {
-  font-size: 3rem;
+  font-size: var(--fs-display);
+  line-height: 1.1;
   margin-bottom: 0.5rem;
+  text-wrap: balance;
   background: linear-gradient(135deg, var(--accent-bright), var(--accent));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -89,22 +125,273 @@ button {
 
 .landing p {
   color: var(--text-muted);
+  font-size: var(--fs-md);
   margin-bottom: 2rem;
-  max-width: 600px;
+  max-width: 60ch;
+  text-wrap: pretty;
 }
 
-.landing .btn {
-  display: inline-block;
+/* ---------------------------------------------------------------------
+   Shared UI components (see src/components/ui/*). Variants/sizes are
+   expressed as data attributes rather than BEM modifier classes.
+   --------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35em;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 0.4em 0.85em;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn[data-size="sm"] {
+  font-size: var(--fs-xs);
+  padding: 0.3em 0.65em;
+  border-radius: var(--radius-sm);
+}
+
+.btn[data-size="lg"] {
+  font-size: var(--fs-md);
   padding: 0.75rem 1.5rem;
+}
+
+.btn[data-block] {
+  flex: 1;
+}
+
+.btn[data-variant="primary"] {
   background: var(--accent);
   color: var(--accent-ink);
-  border-radius: 6px;
-  font-weight: 600;
-  transition: background 0.15s;
+}
+.btn[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--accent-bright);
 }
 
-.landing .btn:hover {
-  background: var(--accent-bright);
+.btn[data-variant="secondary"] {
+  background: var(--bg-elev-2);
+  color: var(--text);
+  border-color: var(--border);
+}
+.btn[data-variant="secondary"]:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.btn[data-variant="ghost"] {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+.btn[data-variant="ghost"]:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.btn[data-variant="danger"] {
+  background: var(--danger-solid);
+  color: #fff;
+}
+.btn[data-variant="danger"]:hover:not(:disabled) {
+  background: #a82828;
+}
+
+/* Text-only action (rename/delete links, inline "stop the response"). */
+.btn[data-variant="quiet"],
+.btn[data-variant="link"] {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-weight: 500;
+}
+.btn[data-variant="quiet"] {
+  color: var(--text-muted);
+}
+.btn[data-variant="quiet"]:hover:not(:disabled) {
+  color: var(--text);
+}
+.btn[data-variant="link"] {
+  color: var(--accent-bright);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Pill toggle (aria-pressed carries the state). */
+.btn[data-variant="toggle"] {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: var(--border);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  padding: 0.25em 0.65em;
+}
+.btn[data-variant="toggle"]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.btn[data-variant="toggle"][aria-pressed="true"] {
+  background: var(--success-bg);
+  color: var(--mana-g);
+  border-color: var(--mana-g);
+  font-weight: 700;
+}
+
+/* Inside an alert, ghost buttons adopt the alert's tone. */
+.alert .btn[data-variant="ghost"] {
+  color: inherit;
+  border-color: currentColor;
+}
+
+.alert {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  background: var(--bg-elev-2);
+}
+.alert[data-tone="error"] {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+.alert[data-tone="success"] {
+  color: var(--success);
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+.alert[data-tone="warning"] {
+  color: var(--text-muted);
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+.alert[data-size="sm"] {
+  font-size: var(--fs-xs);
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 0.05em 0.5em;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.badge[data-tone="success"] {
+  color: var(--success);
+  border-color: var(--success-border);
+}
+.badge[data-tone="error"] {
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+
+/* Human-readable tool activity chip (tool-call-chip.tsx). */
+.tool-chip {
+  border: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+  border-radius: var(--radius);
+  padding: 0.35rem 0.6rem;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  max-width: 100%;
+}
+.tool-chip[data-state="done"] {
+  border-color: var(--border);
+  background: var(--bg-elev);
+}
+.tool-chip[data-state="error"] {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+.tool-chip > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  list-style: none;
+}
+.tool-chip > summary::-webkit-details-marker {
+  display: none;
+}
+.tool-chip > summary::after {
+  content: "Details";
+  margin-inline-start: auto;
+  font-size: var(--fs-2xs);
+  opacity: 0.7;
+}
+.tool-chip[open] > summary::after {
+  content: "Hide";
+}
+.tool-chip-status {
+  flex-shrink: 0;
+  width: 1.1em;
+  text-align: center;
+  font-weight: 700;
+}
+.tool-chip[data-state="running"] .tool-chip-status {
+  color: var(--accent-bright);
+  animation: mtaPulse 1.2s ease-in-out infinite;
+}
+.tool-chip[data-state="done"] .tool-chip-status {
+  color: var(--success);
+}
+.tool-chip[data-state="error"] .tool-chip-status {
+  color: var(--danger);
+}
+.tool-chip-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.tool-chip-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-chip-body {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  display: grid;
+  gap: 0.4rem;
+}
+.tool-chip-body pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 16rem;
+  overflow: auto;
 }
 
 /* App shell: deck panel + chat. Below 768px the panel becomes an
@@ -330,7 +617,8 @@ button {
   .proposal-card-approved,
   .proposal-card-rejected,
   .commander-card,
-  .thinking-dot {
+  .thinking-dot,
+  .tool-chip-status {
     animation: none !important;
   }
 

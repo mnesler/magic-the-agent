@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
 // Isolated in its own component so keystrokes only re-render this small
 // form, not the entire message list above it -- previously `input` lived
@@ -76,38 +77,13 @@ export function ChatInputForm({
         }}
       />
       {isStreaming ? (
-        <button
-          type="button"
-          onClick={onStop}
-          style={{
-            background: "var(--bg-elev-2)",
-            color: "var(--text)",
-            border: "1px solid var(--border)",
-            padding: "0.75rem 1.5rem",
-            borderRadius: "6px",
-            fontWeight: 600,
-            fontSize: "0.95rem",
-          }}
-        >
+        <Button variant="secondary" size="lg" onClick={onStop}>
           Stop
-        </button>
+        </Button>
       ) : (
-        <button
-          type="submit"
-          disabled={!input.trim()}
-          style={{
-            background: "var(--accent)",
-            color: "var(--accent-ink)",
-            border: "none",
-            padding: "0.75rem 1.5rem",
-            borderRadius: "6px",
-            fontWeight: 600,
-            fontSize: "0.95rem",
-            opacity: !input.trim() ? 0.5 : 1,
-          }}
-        >
+        <Button type="submit" variant="primary" size="lg" disabled={!input.trim()}>
           Send
-        </button>
+        </Button>
       )}
     </form>
   );

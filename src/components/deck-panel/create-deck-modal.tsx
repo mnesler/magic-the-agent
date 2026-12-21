@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ManaCost } from "@/components/mana-cost";
 import type { MTGCard } from "@/lib/cards/types";
+import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
 
 export function CreateDeckModal({
   onCreated,
@@ -291,41 +293,17 @@ export function CreateDeckModal({
         </div>
 
         {error && (
-          <div role="alert" style={{ color: "#ff8888", fontSize: "0.75rem", marginBottom: "0.5rem" }}>
+          <Alert tone="error" size="sm" style={{ marginBottom: "0.5rem" }}>
             {error}
-          </div>
+          </Alert>
         )}
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button
-            type="submit"
-            disabled={busy || !name.trim() || selected.length === 0}
-            style={{
-              flex: 1,
-              background: "var(--accent)",
-              color: "var(--accent-ink)",
-              border: "none",
-              borderRadius: "6px",
-              padding: "0.5rem",
-              fontWeight: 600,
-              opacity: busy || !name.trim() || selected.length === 0 ? 0.5 : 1,
-            }}
-          >
+          <Button type="submit" variant="primary" block disabled={busy || !name.trim() || selected.length === 0}>
             {busy ? "Creating…" : "Create"}
-          </button>
-          <button
-            type="button"
-            onClick={closeDialog}
-            style={{
-              flex: 1,
-              background: "transparent",
-              color: "var(--text-muted)",
-              border: "1px solid var(--border)",
-              borderRadius: "6px",
-              padding: "0.5rem",
-            }}
-          >
+          </Button>
+          <Button variant="ghost" block onClick={closeDialog}>
             Cancel
-          </button>
+          </Button>
         </div>
       </form>
     </dialog>

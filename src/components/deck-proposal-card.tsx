@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { CardNameSpan } from "@/components/card-name-span";
 import type { DeckDetail } from "@/lib/decks/types";
+import { Button } from "@/components/ui/button";
+import { Alert, Badge } from "@/components/ui/alert";
 
 export interface ProposalCardEntry {
   cardId: string;
@@ -94,20 +96,7 @@ export function DeckProposalCard({
   // (bad id, off-color, already in the deck), so nothing was created --
   // show why instead of rendering an empty, silently-inert Approve button.
   if (!proposalId) {
-    return (
-      <div
-        style={{
-          border: "1px solid var(--diff-remove-border)",
-          background: "var(--diff-remove-bg)",
-          color: "var(--diff-remove-text)",
-          borderRadius: "8px",
-          padding: "0.6rem 0.75rem",
-          fontSize: "0.85rem",
-        }}
-      >
-        {output.message ?? "Nothing could be proposed."}
-      </div>
-    );
+    return <Alert tone="error">{output.message ?? "Nothing could be proposed."}</Alert>;
   }
 
   const resolve = async (action: "approve" | "reject") => {
@@ -179,15 +168,9 @@ export function DeckProposalCard({
           Proposed Changes
         </div>
         {resolved && (
-          <div
-            style={{
-              fontSize: "0.7rem",
-              fontWeight: 600,
-              color: state === "approved" ? "var(--diff-add-text)" : "var(--text-muted)",
-            }}
-          >
+          <Badge tone={state === "approved" ? "success" : "neutral"}>
             {state === "approved" ? "✓ Approved" : state === "rejected" ? "✗ Rejected" : "Superseded"}
-          </div>
+          </Badge>
         )}
       </div>
 
@@ -198,23 +181,14 @@ export function DeckProposalCard({
       )}
 
       {output.deckId && activeDeckId && output.deckId !== activeDeckId && !resolved && (
-        <div
-          style={{
-            fontSize: "0.75rem",
-            color: "var(--accent-bright)",
-            border: "1px solid var(--accent)",
-            borderRadius: "4px",
-            padding: "0.3rem 0.5rem",
-            marginBottom: "0.5rem",
-          }}
-        >
+        <Alert tone="warning" size="sm" style={{ display: "block", marginBottom: "0.5rem", color: "var(--warning)" }}>
           These changes target{" "}
           <strong>{output.deckName ?? "another deck"}</strong>, not the deck
           currently shown in the sidebar.
-        </div>
+        </Alert>
       )}
 
-      <div style={{ fontFamily: "monospace", fontSize: "0.85rem", marginBottom: rejected.length ? "0.35rem" : "0.5rem" }}>
+      <div style={{ fontSize: "var(--fs-sm)", fontVariantNumeric: "tabular-nums", marginBottom: rejected.length ? "0.35rem" : "0.5rem" }}>
         {removes.map((r, i) => (
           <div
             key={`rm-${r.cardId}-${i}`}
@@ -270,61 +244,31 @@ export function DeckProposalCard({
       )}
 
       {errorMsg && (
-        <div
-          style={{
-            fontSize: "0.75rem",
-            color: "var(--diff-remove-text)",
-            border: "1px solid var(--diff-remove-border)",
-            background: "var(--diff-remove-bg)",
-            borderRadius: "4px",
-            padding: "0.3rem 0.5rem",
-            marginBottom: "0.5rem",
-          }}
-        >
+        <Alert tone="error" size="sm" style={{ marginBottom: "0.5rem" }}>
           {errorMsg}
-        </div>
+        </Alert>
       )}
 
       {state === "checking" ? (
         <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>Checking status…</div>
       ) : !resolved ? (
         <div style={{ display: "flex", gap: "0.5rem" }}>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            block
             disabled={state === "approving" || state === "rejecting"}
             onClick={() => resolve("approve")}
-            style={{
-              flex: 1,
-              background: "var(--accent)",
-              color: "var(--accent-ink)",
-              border: "none",
-              borderRadius: "6px",
-              padding: "0.4rem",
-              fontWeight: 600,
-              fontSize: "0.8rem",
-              cursor: "pointer",
-            }}
           >
             {state === "approving" ? "Approving…" : "Approve"}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            block
             disabled={state === "approving" || state === "rejecting"}
             onClick={() => resolve("reject")}
-            style={{
-              flex: 1,
-              background: "transparent",
-              color: "var(--text-muted)",
-              border: "1px solid var(--border)",
-              borderRadius: "6px",
-              padding: "0.4rem",
-              fontWeight: 600,
-              fontSize: "0.8rem",
-              cursor: "pointer",
-            }}
           >
             {state === "rejecting" ? "Rejecting…" : "Reject"}
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>

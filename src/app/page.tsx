@@ -1,5 +1,6 @@
 import { Show } from "@clerk/nextjs";
 import Link from "next/link";
+import { buttonProps } from "@/components/ui/button";
 
 export default function Home() {
   return (
@@ -13,13 +14,13 @@ export default function Home() {
         when="signed-out"
         fallback={
           <>
-            <Link href="/chat" className="btn">
+            <Link href="/chat" {...buttonProps({ variant: "primary", size: "lg" })}>
               Open chat →
             </Link>
           </>
         }
       >
-        <Link href="/sign-in" className="btn">
+        <Link href="/sign-in" {...buttonProps({ variant: "primary", size: "lg" })}>
           Sign in to get started
         </Link>
       </Show>
