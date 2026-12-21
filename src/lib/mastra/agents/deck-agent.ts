@@ -208,10 +208,21 @@ When you call a tool, briefly tell the user what you're doing (one short sentenc
   inputProcessors: [new TopicGateProcessor()],
   defaultOptions: {
     maxSteps: 8,
-    onStepFinish: ({ stepType, toolCalls, text, finishReason }) => {
-      const tools = (toolCalls ?? []).map((t: any) => t.toolName ?? t.name ?? "?").join(",");
+    onStepFinish: ({ stepType, toolCalls, toolResults, text, finishReason }) => {
+      // Mastra chunks nest the tool name under `payload`; AI SDK steps keep
+      // it at the top level. Support both so the log never says "?".
+      const nameOf = (t: any) => t?.payload?.toolName ?? t?.toolName ?? t?.name ?? "?";
+      const tools = (toolCalls ?? []).map(nameOf).join(",");
       const kind = text ? "text" : tools ? `tools=[${tools}]` : "noop";
       console.log(`[agent step ${stepType ?? "?"}] ${kind} finish=${finishReason ?? "?"}`);
+      for (const r of (toolResults ?? []) as any[]) {
+        const result = r?.payload?.result ?? r?.result;
+        const isError = r?.payload?.isError ?? r?.isError;
+        if (isError || result instanceof Error) {
+          const msg = result instanceof Error ? result.message : JSON.stringify(result)?.slice(0, 500);
+          console.error(`[agent tool error] ${nameOf(r)}: ${msg}`);
+        }
+      }
     },
   },
 });

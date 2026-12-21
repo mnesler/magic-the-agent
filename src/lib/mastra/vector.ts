@@ -24,6 +24,7 @@ export const vectorStore = new PgVector({
     max: Number.isFinite(vectorPoolMax) && vectorPoolMax > 0 ? vectorPoolMax : 2,
     idleTimeoutMillis: 10 * 60 * 1000,
     connectionTimeoutMillis: 5_000,
+    statement_timeout: Number(process.env.PG_STATEMENT_TIMEOUT_MS ?? 15_000) || 15_000,
   },
 });
 
