@@ -163,6 +163,12 @@ jobs:
             echo "::error::Missing GitHub variable NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in the 'production' Environment variables (pk_live_...)."
             exit 1
           fi
+          case "${CLERK_PK}" in
+            pk_test_*)
+              echo "::error::Refusing to deploy production with a pk_test_ Clerk publishable key. Override NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY with pk_live_... in the 'production' Environment variables."
+              exit 1
+              ;;
+          esac
 
       - name: Authenticate to Google Cloud (WIF)
         uses: google-github-actions/auth@v2
