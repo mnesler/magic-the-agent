@@ -24,7 +24,9 @@ ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
     NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_IN_URL \
     NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL=$NEXT_PUBLIC_CLERK_AFTER_SIGN_UP_URL
 
-RUN npm run build
+# DATABASE_URL is a Cloud Run runtime secret; supply a dummy URL only for
+# Next.js build-time route module evaluation (never persisted in runner).
+RUN DATABASE_URL="postgresql://build:build@127.0.0.1:5432/build" npm run build
 
 # ---------- Stage 3: runner ----------
 FROM node:22-alpine AS runner
