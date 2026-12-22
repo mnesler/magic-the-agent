@@ -54,8 +54,10 @@ export async function findCombosForDeck(
     popularity: number | null;
   }[];
   try {
-    // Compute combo_owned FIRST and restrict combo_totals to only those
-    // candidate combo_ids instead of grouping the entire combo_cards table.
+    // Use the precomputed combos.piece_count column instead of re-aggregating
+    // combo_cards for every candidate combo (which timed out at >30s on 121k
+    // combos / 430k combo_cards). Pick the top 300 IDs first so Postgres can
+    // use covering index-only scans before fetching wide text columns.
     const res = await pool.query(
       `WITH combo_owned AS (
          SELECT combo_id, count(*) AS owned_pieces
@@ -63,20 +65,19 @@ export async function findCombosForDeck(
          WHERE oracle_id = ANY($1::text[])
          GROUP BY combo_id
        ),
-       combo_totals AS (
-         SELECT combo_id, count(*) AS total_pieces
-         FROM combo_cards
-         WHERE combo_id IN (SELECT combo_id FROM combo_owned)
-         GROUP BY combo_id
+       matched AS (
+         SELECT c.id, c.piece_count AS total_pieces, co.owned_pieces, c.popularity
+         FROM combo_owned co
+         JOIN combos c ON c.id = co.combo_id
+         WHERE co.owned_pieces >= c.piece_count - 1
+         ORDER BY c.popularity DESC
+         LIMIT 300
        )
        SELECT c.id, c.card_names, c.produces, c.description, c.mana_needed, c.color_identity, c.popularity,
-              ct.total_pieces, co.owned_pieces
-       FROM combos c
-       JOIN combo_owned co ON co.combo_id = c.id
-       JOIN combo_totals ct ON ct.combo_id = c.id
-       WHERE co.owned_pieces >= ct.total_pieces - 1
-       ORDER BY c.popularity DESC
-       LIMIT 300`,
+              m.total_pieces, m.owned_pieces
+       FROM matched m
+       JOIN combos c ON c.id = m.id
+       ORDER BY m.popularity DESC`,
       [ownedCardIds],
     );
     candidates = res.rows;
