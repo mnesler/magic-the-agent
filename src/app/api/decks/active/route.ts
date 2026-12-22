@@ -1,5 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
-import { getActiveDeck } from "@/lib/decks/deck-service";
+import { getActiveDeckReadOnly } from "@/lib/decks/deck-service";
 import { errorResponse } from "@/lib/decks/http";
 
 export async function GET() {
@@ -7,7 +7,7 @@ export async function GET() {
   if (!userId) return new Response("Unauthorized", { status: 401 });
 
   try {
-    const deck = await getActiveDeck(userId);
+    const deck = await getActiveDeckReadOnly(userId);
     return Response.json({ deck });
   } catch (err) {
     return errorResponse(err);

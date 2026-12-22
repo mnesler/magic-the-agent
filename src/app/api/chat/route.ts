@@ -8,7 +8,7 @@ import { memory } from "@/lib/mastra/memory";
 import { ensureStorageReady } from "@/lib/mastra/storage";
 import { withRetry } from "@/lib/http/with-retry";
 import { createSlidingWindowLimiter } from "@/lib/http/rate-limit";
-import { getActiveDeck } from "@/lib/decks/deck-service";
+import { getActiveDeckReadOnly } from "@/lib/decks/deck-service";
 import type { ChatRequestContext } from "@/lib/mastra/deck-context";
 
 // Multi-tool agent turns (decklist import, analysis, mana-base check) plus
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
   // Resolved once per request and pinned here -- see deck-context.ts for
   // why every deck-scoped tool and the agent's system prompt must read this
   // pin instead of re-querying the active deck mid-stream.
-  const activeDeck = await getActiveDeck(userId);
+  const activeDeck = await getActiveDeckReadOnly(userId);
   requestContext.set("activeDeckId", activeDeck?.id ?? null);
   requestContext.set("threadId", threadId);
 

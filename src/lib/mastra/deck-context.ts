@@ -1,5 +1,5 @@
 import type { RequestContext } from "@mastra/core/request-context";
-import { getActiveDeck, getDeckDetail } from "@/lib/decks/deck-service";
+import { getActiveDeckReadOnly, getDeckDetail } from "@/lib/decks/deck-service";
 import type { DeckDetail } from "@/lib/decks/types";
 
 export type ChatRequestContext = {
@@ -74,7 +74,7 @@ export async function getRequestDeck(
   if (pinnedId === undefined) {
     // Not pinned -- e.g. a call site outside the chat request flow. Fall
     // back to a live lookup rather than throwing.
-    return getActiveDeck(getUserId(requestContext));
+    return getActiveDeckReadOnly(getUserId(requestContext));
   }
   return pinnedId === null ? null : getDeckDetail(pinnedId);
 }
